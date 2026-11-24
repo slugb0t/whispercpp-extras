@@ -72,9 +72,20 @@ def wait_done(d):
     time.sleep(0.8)                  # let the window write its file
 
 
-def report(d, extra: dict) -> int:
+def window_text(want: str, seconds: float = 5.0) -> str:
+    """The test window's text once it matches, or after `seconds`: on a slow machine the last
+    keystrokes can still be on their way when the dictation itself is done."""
+    end = time.monotonic() + seconds
     got = TARGET_FILE.read_text(encoding="utf-8")
+    while got != want and time.monotonic() < end:
+        time.sleep(0.1)
+        got = TARGET_FILE.read_text(encoding="utf-8")
+    return got
+
+
+def report(d, extra: dict) -> int:
     want = d.last_text
+    got = window_text(want)
     t = d.typer
     extra.setdefault("checks", {})["pill shown"] = PILL_FRAMES[0] > 0
     result = {"session": d.p.name, "match": got == want, "want": want, "got": got, "edits": t.updates,
