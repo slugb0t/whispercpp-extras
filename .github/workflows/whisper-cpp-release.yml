@@ -1,0 +1,52 @@
+name: whisper.cpp release watch
+
+# Opens an issue when whisper.cpp has a release newer than the one in WHISPER_CPP_VERSION.
+# One issue per release; closing it (tested, or skipped) stops further reminders for it.
+on:
+  schedule:
+    - cron: "23 7 * * 1"   # Mondays 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Compare the tested version with the latest release
+        run: |
+          set -euo pipefail
+          tested=$(gh api "repos/$GH_REPO/contents/WHISPER_CPP_VERSION" --jq .content | base64 -d | tr -d '[:space:]')
+          latest=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq .tag_name)
+          published=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq '.published_at[:10]')
+          echo "tested: $tested, latest: $latest ($published)"
+          newest=$(printf '%s\n%s\n' "$tested" "$latest" | sort -V | tail -n1)
+          if [ "$latest" = "$tested" ] || [ "$newest" = "$tested" ]; then
+            echo "Nothing newer."; exit 0
+          fi
+          title="whisper.cpp $latest is out (tested with $tested)"
+          if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -Fxq "$title"; then
+            echo "Issue already exists."; exit 0
+          fi
+          body=$(cat <<EOF
+          whisper.cpp **$latest** was released on $published. These tools were last tested with **$tested**.
+
+          Release notes: https://github.com/ggml-org/whisper.cpp/releases/tag/$latest
+
+          Suggested: let it age about two weeks, then on the server:
+
+          - [ ] \`whisper-update-check\`
+          - [ ] \`whisper-build $latest --check\`, then \`whisper-build $latest\`
+          - [ ] Switch \`/opt/whisper.cpp/current\` to it and restart \`whisper-server\`
+          - [ ] Test: health, \`transcribe\` on a known file, silence gives no text, dictation with live words
+          - [ ] Update \`WHISPER_CPP_VERSION\` and the version in the README and docs
+
+          See docs/updating.md. Close this issue when done or if you skip this release.
+          EOF
+          )
+          gh issue create --title "$title" --body "$body"

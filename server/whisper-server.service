@@ -1,0 +1,38 @@
+[Unit]
+Description=whisper.cpp speech-to-text server (OpenAI-style /v1/audio/transcriptions)
+Documentation=https://github.com/ggml-org/whisper.cpp/tree/master/examples/server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=whisper
+Group=whisper
+EnvironmentFile=/etc/default/whisper-server
+WorkingDirectory=/var/lib/whisper
+ExecStart=/opt/whisper.cpp/current/bin/whisper-server \
+  --host ${WHISPER_HOST} --port ${WHISPER_PORT} \
+  --model ${WHISPER_MODEL} --language ${WHISPER_LANGUAGE} --threads ${WHISPER_THREADS} \
+  --prompt ${WHISPER_PROMPT} \
+  --vad --vad-model ${WHISPER_VAD_MODEL} \
+  --convert --tmp-dir /tmp \
+  --request-path /v1 --inference-path /audio/transcriptions \
+  $WHISPER_EXTRA_ARGS
+Restart=on-failure
+RestartSec=5
+
+# Uploaded audio goes through ffmpeg, so keep the service boxed in.
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryHigh=1G
+MemoryMax=1536M
+
+[Install]
+WantedBy=multi-user.target

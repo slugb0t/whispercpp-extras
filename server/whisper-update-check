@@ -1,0 +1,56 @@
+#!/bin/bash
+# whisper-update-check: compare the installed whisper.cpp with the latest release on GitHub,
+# and say what to do. Changes nothing.
+#
+# Usage:  whisper-update-check        full report
+#         whisper-update-check -q     print only when a newer release exists (for cron or timers)
+# Exit:   0 up to date, 10 a newer release exists, 1 error
+# Settings (environment): WHISPER_ROOT (default /opt/whisper.cpp), WAIT_DAYS (default 14):
+#   how old a release should be before you switch to it, so early bugs are found by others first.
+set -euo pipefail
+
+ROOT=${WHISPER_ROOT:-/opt/whisper.cpp}
+WAIT_DAYS=${WAIT_DAYS:-14}
+QUIET=0; [ "${1:-}" = "-q" ] && QUIET=1
+
+current=$(readlink -f "$ROOT/current" 2>/dev/null || true)
+if [ -z "$current" ] || [ ! -d "$current" ]; then
+  echo "whisper-update-check: $ROOT/current is missing; build one with whisper-build" >&2; exit 1
+fi
+installed=$(basename "$current")
+
+if ! json=$(curl -fsS --max-time 20 https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest); then
+  echo "whisper-update-check: could not reach the GitHub API" >&2; exit 1
+fi
+field() { printf '%s' "$json" | grep -o "\"$1\": *\"[^\"]*\"" | head -n1 | sed 's/.*: *"\(.*\)"/\1/'; }
+latest=$(field tag_name)
+published=$(field published_at)
+[ -n "$latest" ] || { echo "whisper-update-check: unexpected answer from GitHub" >&2; exit 1; }
+age=$(( ( $(date +%s) - $(date -d "$published" +%s) ) / 86400 ))
+newest=$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | tail -n1)
+
+if [ "$latest" = "$installed" ] || [ "$newest" = "$installed" ]; then
+  [ $QUIET = 1 ] || echo "Up to date: $installed (latest release $latest, ${published%%T*})"
+  exit 0
+fi
+
+echo "whisper.cpp $latest is out (released ${published%%T*}, $age days ago). Installed: $installed"
+[ $QUIET = 1 ] && exit 10
+echo
+[ -f "$current/BUILD-INFO" ] && echo "Installed build: $(cat "$current/BUILD-INFO")"
+echo "Builds on disk:  $(cd "$ROOT" && ls -d v* 2>/dev/null | tr '\n' ' ')"
+echo "What changed:    https://github.com/ggml-org/whisper.cpp/releases/tag/$latest"
+echo
+if [ "$age" -lt "$WAIT_DAYS" ]; then
+  echo "It is only $age days old. Suggested: wait until it is $WAIT_DAYS days old, then:"
+else
+  echo "Old enough to try ($WAIT_DAYS days). Steps:"
+fi
+cat <<EOF
+  1. whisper-build $latest --check     (tag and CUDA packages exist?)
+  2. whisper-build $latest             (builds next to $installed; nothing switches yet)
+  3. ln -sfn $ROOT/$latest $ROOT/current && systemctl restart whisper-server
+  4. Test: health page, transcribe a known file, silence gives no text, dictation works
+  5. Problem? ln -sfn $current $ROOT/current && systemctl restart whisper-server
+EOF
+exit 10

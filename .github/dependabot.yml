@@ -1,0 +1,19 @@
+version: 2
+updates:
+  # Python packages of the Windows dictation app
+  - package-ecosystem: pip
+    directory: /windows
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  # Actions used by the workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+# whisper.cpp itself is not a package Dependabot can follow (it is built from a release tag on
+# the server). The "whisper.cpp release watch" workflow covers it.

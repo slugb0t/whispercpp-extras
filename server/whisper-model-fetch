@@ -1,0 +1,33 @@
+#!/bin/bash
+# whisper-model-fetch: download the speech model and the voice activity detection (VAD) model
+# and verify their SHA-256. Files that are already there and correct are skipped, so it is safe
+# to run again (for example after restoring a backup that left the models out). Run as root.
+#
+# Settings (environment): WHISPER_MODELS_DIR (default /var/lib/whisper/models)
+set -euo pipefail
+M=${WHISPER_MODELS_DIR:-/var/lib/whisper/models}
+mkdir -p "$M"
+
+get() { # url file sha256
+  local url=$1 dest=$M/$2 sum=$3
+  if [ -f "$dest" ] && echo "$sum  $dest" | sha256sum -c --quiet 2>/dev/null; then
+    echo "ok (already there) $2"; return
+  fi
+  curl -fL --retry 5 --retry-delay 10 -C - -o "$dest.part" "$url"
+  echo "$sum  $dest.part" | sha256sum -c --quiet
+  mv "$dest.part" "$dest"
+  chmod 644 "$dest"
+  echo "verified $2"
+}
+
+# Speech model: Whisper large-v3-turbo, 8-bit (874 MB, about 1.4 GB of VRAM loaded).
+# In practice as accurate as the 16-bit file, at half the memory.
+get https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin \
+    ggml-large-v3-turbo-q8_0.bin 317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1
+
+# Voice activity detection: Silero v6.2.0 (under 1 MB). Skips silence, where Whisper would
+# otherwise make up text ("Thanks for watching").
+get https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin \
+    ggml-silero-v6.2.0.bin 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+
+ls -lh "$M"

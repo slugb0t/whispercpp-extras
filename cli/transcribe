@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# transcribe: send audio or video files to a whisper.cpp server (whisper-server) and print the text.
+# Works on Linux and in Git Bash on Windows. Needs bash and curl.
+#
+# Server address: $WHISPER_URL, else the first line of ~/.config/whisper/url
+#   e.g. http://whisper.lan:8080/v1/audio/transcriptions
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: transcribe [options] FILE...     (FILE can be - for stdin)
+
+  -f FORMAT  text (default), srt, vtt, json, verbose_json
+  -l LANG    language code (es, de, ...) or auto. Server default: en
+  -p WORDS   words to expect, e.g. "Kubernetes, PostgreSQL, llama.cpp"
+  -t         translate to English
+  -s         save next to each file as FILE.txt / .srt / .vtt / .json instead of printing
+  -h         this help
+
+Examples:
+  transcribe memo.m4a
+  transcribe -f srt -s lecture.mp4        # writes lecture.mp4.srt
+  transcribe -l auto clip.mp3
+EOF
+}
+
+FORMAT=text LANG_CODE="" PROMPT="" SAVE=0 TRANSLATE=0
+while getopts "f:l:p:tsh" opt; do
+  case $opt in
+    f) FORMAT=$OPTARG ;;
+    l) LANG_CODE=$OPTARG ;;
+    p) PROMPT=$OPTARG ;;
+    t) TRANSLATE=1 ;;
+    s) SAVE=1 ;;
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+[ $# -ge 1 ] || { usage >&2; exit 2; }
+
+URL=${WHISPER_URL:-}
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}/whisper/url
+if [ -z "$URL" ] && [ -f "$CONF" ]; then URL=$(head -n1 "$CONF" | tr -d '\r[:space:]'); fi
+[ -n "$URL" ] || { echo "transcribe: set WHISPER_URL or put the server URL in $CONF" >&2; exit 2; }
+
+case $FORMAT in
+  text) EXT=txt ;; srt|vtt|json) EXT=$FORMAT ;; verbose_json) EXT=json ;;
+  *) echo "transcribe: unknown format '$FORMAT'" >&2; exit 2 ;;
+esac
+
+TMP=""
+cleanup() { if [ -n "$TMP" ]; then rm -f "$TMP"; fi; }
+trap cleanup EXIT
+
+rc=0
+for f in "$@"; do
+  src=$f
+  if [ "$f" = "-" ]; then
+    TMP=$(mktemp); cat > "$TMP"; src=$TMP
+  elif [ ! -f "$f" ]; then
+    echo "transcribe: no such file: $f" >&2; rc=1; continue
+  fi
+  path=$src
+  command -v cygpath >/dev/null 2>&1 && path=$(cygpath -m "$src")   # Git Bash: give curl a Windows path
+
+  args=(-sS --fail-with-body --max-time 3600 -F "file=@\"$path\"" --form-string "response_format=$FORMAT")
+  [ -n "$LANG_CODE" ] && args+=(--form-string "language=$LANG_CODE")
+  [ -n "$PROMPT" ] && args+=(--form-string "prompt=$PROMPT")
+  [ "$TRANSLATE" = 1 ] && args+=(--form-string "translate=true")
+
+  if [ $# -gt 1 ] || [ "$SAVE" = 1 ]; then echo "transcribing $f ..." >&2; fi
+  if ! out=$(curl "${args[@]}" "$URL"); then
+    echo "transcribe: server error for $f: $out" >&2; rc=1; continue
+  fi
+  if [ "$SAVE" = 1 ] && [ "$f" != "-" ]; then
+    printf '%s\n' "$out" > "$f.$EXT"; echo "  -> $f.$EXT" >&2
+  else
+    printf '%s\n' "$out"
+  fi
+done
+exit $rc

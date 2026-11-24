@@ -1,0 +1,81 @@
+#!/bin/bash
+# whisper-build: build a whisper.cpp release with CUDA and install it under /opt/whisper.cpp/<tag>.
+# For Debian or Ubuntu with NVIDIA's CUDA apt repository; run as root. Installs the CUDA build
+# tools, builds, then removes the tools again (keeps only the CUDA runtime libraries) unless
+# --keep-toolchain is given. Older builds stay in place, so switching back is one symlink.
+#
+# Usage:  whisper-build <tag>                    build and install, e.g. whisper-build v1.9.5
+#         whisper-build <tag> --keep-toolchain   same, but keep the build tools installed
+#         whisper-build <tag> --check            only check that the tag and the CUDA packages exist
+#
+# Settings: /etc/default/whisper-build, or the environment (the environment wins):
+#   CUDA_VER=13-2   CUDA toolkit version as in NVIDIA's package names. Not newer than the CUDA
+#                   version your driver supports (nvidia-smi shows it top right).
+#   CUDA_ARCH=86    your GPU's compute capability without the dot: 75 RTX 20xx, 86 RTX 30xx,
+#                   89 RTX 40xx, 120 RTX 50xx. Building for one GPU keeps the build short.
+#
+# Switch: ln -sfn /opt/whisper.cpp/<tag> /opt/whisper.cpp/current && systemctl restart whisper-server
+set -euo pipefail
+
+TAG=${1:?usage: whisper-build <tag> [--keep-toolchain | --check]}
+MODE=${2:-}
+if [ -f /etc/default/whisper-build ]; then
+  env_ver=${CUDA_VER:-} env_arch=${CUDA_ARCH:-}
+  . /etc/default/whisper-build
+  CUDA_VER=${env_ver:-${CUDA_VER:-}} CUDA_ARCH=${env_arch:-${CUDA_ARCH:-}}
+fi
+: "${CUDA_VER:?set CUDA_VER, for example 13-2, in /etc/default/whisper-build}"
+: "${CUDA_ARCH:?set CUDA_ARCH, for example 86, in /etc/default/whisper-build}"
+
+ROOT=${WHISPER_ROOT:-/opt/whisper.cpp}
+DEST=$ROOT/$TAG
+SRC=/var/tmp/whisper-build/$TAG
+REPO=https://github.com/ggml-org/whisper.cpp
+BUILD_PKGS="build-essential cmake git cuda-nvcc-$CUDA_VER cuda-cudart-dev-$CUDA_VER cuda-cccl-$CUDA_VER cuda-driver-dev-$CUDA_VER libcublas-dev-$CUDA_VER"
+RUNTIME_PKGS="cuda-cudart-$CUDA_VER libcublas-$CUDA_VER"
+export DEBIAN_FRONTEND=noninteractive
+
+if [ "$MODE" = "--check" ]; then
+  bad=0
+  if curl -fs --max-time 20 -o /dev/null "https://api.github.com/repos/ggml-org/whisper.cpp/git/ref/tags/$TAG"; then
+    echo "ok       tag $TAG exists"
+  else
+    echo "MISSING  tag $TAG (see $REPO/releases)"; bad=1
+  fi
+  apt-get update -qq
+  for p in $BUILD_PKGS $RUNTIME_PKGS; do
+    if apt-cache show "$p" >/dev/null 2>&1; then echo "ok       package $p"; else echo "MISSING  package $p"; bad=1; fi
+  done
+  [ -d "$DEST" ] && echo "note     $DEST already exists and would be replaced"
+  exit $bad
+fi
+
+apt-get update -q
+apt-get install -y -q --no-install-recommends $BUILD_PKGS $RUNTIME_PKGS
+apt-mark manual $RUNTIME_PKGS >/dev/null
+
+rm -rf "$SRC"; mkdir -p "$(dirname "$SRC")"
+git -c advice.detachedHead=false clone --depth 1 --branch "$TAG" "$REPO.git" "$SRC"
+cd "$SRC"
+COMMIT=$(git rev-parse HEAD)
+echo "whisper.cpp $TAG = $COMMIT"
+
+CUDACXX=/usr/local/cuda-${CUDA_VER/-/.}/bin/nvcc cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" -DGGML_NATIVE=ON \
+  -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=ON
+cmake --build build -j"$(nproc)" --target whisper-server whisper-cli whisper-bench
+
+rm -rf "$DEST"; mkdir -p "$DEST/bin"
+install -m 755 build/bin/whisper-server build/bin/whisper-cli build/bin/whisper-bench "$DEST/bin/"
+echo "$TAG $COMMIT built $(date -Is) cuda $CUDA_VER sm_$CUDA_ARCH" > "$DEST/BUILD-INFO"
+echo "--- CUDA libraries the server uses:"
+ldd "$DEST/bin/whisper-server" | grep -E 'cuda|cublas|not found' || true
+
+cd /; rm -rf "$SRC"
+if [ "$MODE" != "--keep-toolchain" ]; then
+  apt-get purge -y -q $BUILD_PKGS
+  apt-get autoremove -y -q --purge
+fi
+echo
+echo "Installed $DEST"
+echo "Switch to it: ln -sfn $DEST $ROOT/current && systemctl restart whisper-server"
