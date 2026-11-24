@@ -1,0 +1,10 @@
+# The dictation app (Python 3.11 or newer). pip installs only what your system needs.
+# Linux also needs a few system packages (GTK for the pill, AppIndicator for the tray icon,
+# wtype or ydotool on Wayland): see the README.
+pillow==13.0.0
+sounddevice==0.5.6
+pystray==0.19.5
+pynput==1.8.2 ; sys_platform == "win32" or sys_platform == "darwin"
+python-xlib==0.33 ; sys_platform == "linux"
+pyobjc-framework-Cocoa==13.0 ; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.0 ; sys_platform == "darwin"
