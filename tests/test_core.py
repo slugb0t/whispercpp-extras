@@ -72,6 +72,11 @@ def test_clean_drops_markers_and_line_breaks():
     assert dictate.clean("[BLANK_AUDIO]\n Hello\n\nworld  [MUSIC]") == "Hello world"
 
 
+def test_clean_never_types_control_characters():
+    hostile = "ls\x1b[2J\x03 -la\x7f\u202erm\x9b \u2066x\u2069 caf\u00e9 \u65e5\u672c"
+    assert dictate.clean(hostile) == "ls [2J -la rm x caf\u00e9 \u65e5\u672c"
+
+
 def test_live_text_holds_back_the_newest_word():
     loud = [1000.0] * 20
     assert dictate.live_text("Send the quarte", loud, 1000) == "Send the"

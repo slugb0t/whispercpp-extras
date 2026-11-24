@@ -196,8 +196,14 @@ def transcribe(cfg: dict, wav: bytes, timeout: float | None = None) -> str:
         return r.read().decode("utf-8", "replace")
 
 
+# Control characters (Escape, Ctrl+letters) and text-direction overrides could make a terminal or
+# editor do something besides showing text, so they are never typed, whatever the server sends
+UNTYPABLE = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
 def clean(text: str) -> str:
     text = re.sub(r"\[[A-Z_ ]+\]", " ", text)   # [BLANK_AUDIO], [MUSIC] ...
+    text = UNTYPABLE.sub(" ", text)
     return " ".join(text.split())               # one line: no Enter ever reaches the target window
 
 
