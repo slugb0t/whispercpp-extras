@@ -1,0 +1,13 @@
+# Add-on for the proxy when WHISPER_DOMAIN is this machine's Tailscale name
+# (name.your-tailnet.ts.net): hands Caddy the Tailscale socket so it can get the certificate.
+# Linux with Tailscale installed only (Docker Desktop runs containers in a VM without it).
+# Turn it on in .env: COMPOSE_FILE=compose.yaml:compose.tailscale.yaml
+services:
+  proxy:
+    volumes:
+      - type: bind
+        source: /var/run/tailscale/tailscaled.sock
+        target: /var/run/tailscale/tailscaled.sock
+        # Missing socket (Tailscale not installed): stop with an error instead of making a folder
+        bind:
+          create_host_path: false

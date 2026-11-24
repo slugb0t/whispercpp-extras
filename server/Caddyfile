@@ -4,10 +4,15 @@
 # Clients send "Authorization: Bearer <WHISPER_API_KEY>"; the dictation app and `transcribe`
 # do that when ~/.config/whisper/api_key exists. Make the key with: openssl rand -hex 32
 #
-# WHISPER_DOMAIN: a real name (whisper.example.com) gets a trusted certificate from Let's Encrypt
-# automatically (ports 80 and 443 must reach this machine). An IP address or "localhost" gets a
-# certificate from Caddy's own authority, which clients have to be told to trust. Any other name
-# counts as public, even one only your network knows (recent Caddy excepts *.internal, 2.6 does not).
+# WHISPER_DOMAIN: the address clients use. Several: separate with a comma and a space.
+#   This machine's Tailscale name (name.your-tailnet.ts.net): certificate from Tailscale, once
+#     Tailscale's HTTPS is on and Caddy may ask for it (docs/security.md#pick-the-address).
+#   An IP address or "localhost": certificate from Caddy's own authority, which clients have to
+#     be told to trust.
+#   A real name (whisper.example.com): certificate from Let's Encrypt (ports 80 and 443 must
+#     reach this machine).
+#   Any other name counts as public, even one only your network knows, and fails (recent Caddy
+#   excepts *.internal, 2.6 does not).
 # WHISPER_UPSTREAM: where whisper-server listens. Default whisper:8080 (the Docker setup); the
 # Linux service uses 127.0.0.1:8080.
 {$WHISPER_DOMAIN} {
