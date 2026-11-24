@@ -184,13 +184,13 @@ Caddy, from your distribution, in front of the service: other devices connect ov
 apt install caddy                         # in Debian 12, Ubuntu 24.04 and newer
 install -m 644 server/Caddyfile /etc/caddy/Caddyfile
 install -m 600 server/caddy/whisper.env.example /etc/caddy/whisper.env
-openssl rand -hex 32                      # the key: put it in /etc/caddy/whisper.env, with the name clients use
+openssl rand -hex 32                      # the key: put it in /etc/caddy/whisper.env, with the address clients use
 install -D -m 644 server/caddy/caddy-whisper.conf /etc/systemd/system/caddy.service.d/whisper.conf
 systemctl daemon-reload && systemctl restart caddy
-curl -i https://<name>/v1/health          # 401 without the key
+curl -i https://<address>/v1/health       # 401 without the key
 ```
 
-Keep `WHISPER_HOST=127.0.0.1`. Caddy refuses to start while the key is missing or shorter than 32 characters. Clients: the key goes in `~/.config/whisper/api_key` and the URL becomes `https://<name>/v1/audio/transcriptions`; certificates are explained in [security.md](security.md#reverse-proxy-with-an-api-key).
+Keep `WHISPER_HOST=127.0.0.1`. Caddy refuses to start while the key is missing or shorter than 32 characters. Clients: the key goes in `~/.config/whisper/api_key` and the URL becomes `https://<address>/v1/audio/transcriptions`. The address can be the machine's Tailscale name (then also add `TS_PERMIT_CERT_UID=caddy` to `/etc/default/tailscaled` and restart `tailscaled`), its IP address, or a domain: [pick the address](security.md#pick-the-address).
 
 ### Proxmox container
 An unprivileged container can share the host's GPU with other containers.
@@ -279,7 +279,7 @@ curl http://127.0.0.1:8080/v1/health                    # {"status":"ok"}
 From another device, through the proxy (or `http://<server>:8080` if you opened the server to your network):
 
 ```bash
-curl -H "Authorization: Bearer <key>" https://<name>/v1/health   # {"status":"ok"}
+curl -H "Authorization: Bearer <key>" https://<address>/v1/health   # {"status":"ok"}
 transcribe some-recording.m4a                                    # the words
 ```
 

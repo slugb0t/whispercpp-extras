@@ -97,7 +97,7 @@ mkdir -p ~/.config/whisper
 echo "http://127.0.0.1:8080/v1/audio/transcriptions" > ~/.config/whisper/url      # server on this computer
 ```
 
-The server listens on its own computer only, at first. For other devices, turn on the proxy and use its address and key instead:
+The server listens on its own computer only, at first. For other devices, turn on the proxy and use its address (the machine's Tailscale name, its IP or a domain: [pick one](docs/security.md#pick-the-address)) and key instead:
 
 ```bash
 echo "https://whisper.example.com/v1/audio/transcriptions" > ~/.config/whisper/url
@@ -298,7 +298,7 @@ Short version ([details](docs/security.md)):
 | `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
 | `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
 | `cli/transcribe` | Command-line client for files |
-| `server/docker/` | Dockerfile, compose file, `.env.example` |
+| `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |
 | `server/Caddyfile`, `server/caddy/` | The HTTPS and API key proxy, for both setups |
 | `server/whisper-build`, `whisper-model-fetch`, `whisper-server.service`, `whisper-update-check` | The systemd setup |
 | `server/macos/whisper-server.plist` | Start the server at login on a Mac |
