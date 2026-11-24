@@ -35,7 +35,7 @@ The dictation app does not send audio when the microphone delivers silence (a mu
 |---|---|
 | Dictation log (`dictate.log`, see below) | Times, lengths and counts ("11.9 s audio -> 151 chars in 0.41 s"), errors, and the server URL. **Never the words.** Rotated at 1 MB |
 | Server log (journald or `docker logs`) | Per request: the uploaded file's name and length. Not the words (unless you add `--print-realtime`) |
-| Server disk | Nothing. Audio stays in memory; with `--convert` the upload is written to a temporary file and deleted after conversion. A failed conversion can leave it behind; both setups here give the server a private `/tmp` that is emptied on restart |
+| Server disk | Nothing. Audio stays in memory; with `--convert` the upload is written to a temporary file and deleted after conversion. A failed conversion can leave it behind. Docker and the Linux service give the server a private `/tmp` that is emptied on restart; the macOS setup uses a folder in your own Library that other users cannot read |
 | Clipboard | The text, when it could not be typed (focus changed, a shortcut key held, a program running as administrator). Clipboard history (Windows Win+V, clipboard managers) keeps it |
 
 Dictation log folder: Windows `%LOCALAPPDATA%\whisper-dictate`, macOS `~/Library/Application Support/whisper-dictate`, Linux `~/.local/state/whisper-dictate`. The tray menu has "Open log".

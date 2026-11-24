@@ -240,11 +240,15 @@ cd ~/whisper.cpp
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_SERVER=ON
 cmake --build build -j --target whisper-server
 WHISPER_MODELS_DIR=~/whisper-models bash /path/to/whispercpp-extras/server/whisper-model-fetch
+mkdir -m 700 -p ~/Library/Caches/whisper-server   # private folder for uploads (not the shared /tmp)
 ~/whisper.cpp/build/bin/whisper-server --host 127.0.0.1 --port 8080 \
   --model ~/whisper-models/ggml-large-v3-turbo-q8_0.bin \
   --vad --vad-model ~/whisper-models/ggml-silero-v6.2.0.bin \
-  --language en --convert --tmp-dir /tmp --request-path /v1 --inference-path /audio/transcriptions
+  --language en --convert --tmp-dir ~/Library/Caches/whisper-server \
+  --request-path /v1 --inference-path /audio/transcriptions
 ```
+
+With `--convert` every upload is written to `--tmp-dir` for a moment. On a Mac `/tmp` is shared by all its users, so use a folder only you can read, as above.
 
 To start it at login, use `server/macos/whisper-server.plist` (the steps are at the top of the file).
 
