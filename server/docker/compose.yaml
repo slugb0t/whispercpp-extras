@@ -1,0 +1,146 @@
+# whisper-server in Docker: Linux, Windows (Docker Desktop) or macOS (CPU only there).
+#   cp .env.example .env      # pick cpu, cuda or vulkan, and the whisper.cpp release
+#   docker compose up -d      # first run builds whisper.cpp and downloads the models
+# Full guide: docs/server-setup.md
+
+x-server: &server
+  build: &build
+    context: ..
+    dockerfile: docker/Dockerfile
+    target: server
+    args:
+      WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+      CUDA_ARCH: ${CUDA_ARCH:-75;86;89;120}
+      NATIVE: ${NATIVE:-ON}
+  depends_on:
+    models:
+      condition: service_completed_successfully
+  restart: unless-stopped
+  command:
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8080"
+    - --model
+    - /models/ggml-large-v3-turbo-q8_0.bin
+    - --vad
+    - --vad-model
+    - /models/ggml-silero-v6.2.0.bin
+    - --language
+    - ${WHISPER_LANGUAGE:-en}
+    - --prompt
+    - ${WHISPER_PROMPT:-}
+    - --threads
+    - ${WHISPER_THREADS:-4}
+    - --convert                       # any audio or video format, through ffmpeg
+    - --tmp-dir
+    - /tmp
+    - --request-path                  # OpenAI-style: POST /v1/audio/transcriptions
+    - /v1
+    - --inference-path
+    - /audio/transcriptions
+  # Only this computer can reach it unless WHISPER_BIND says otherwise (see .env.example)
+  ports:
+    - "${WHISPER_BIND:-127.0.0.1}:${WHISPER_PORT:-8080}:8080"
+  volumes:
+    - models:/models:ro
+  networks:
+    default:
+      aliases: [whisper]
+  # Uploads go through ffmpeg: keep the container boxed in
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  mem_limit: ${WHISPER_MEMORY:-4g}
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/v1/health"]
+    interval: 30s
+    timeout: 5s
+    start_period: 60s
+
+services:
+  # Downloads the speech model (874 MB) and the VAD model once, checking SHA-256, then exits
+  models:
+    build:
+      <<: *build
+      target: fetch
+    image: whisper-model-fetch
+    volumes:
+      - models:/models
+
+  server-cpu:
+    <<: *server
+    profiles: [cpu]
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-cpu
+    build:
+      <<: *build
+      args:
+        BACKEND: cpu
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        NATIVE: ${NATIVE:-ON}
+
+  server-cuda:
+    <<: *server
+    profiles: [cuda]
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-cuda
+    build:
+      <<: *build
+      args:
+        BACKEND: cuda
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        CUDA_ARCH: ${CUDA_ARCH:-75;86;89;120}
+        NATIVE: ${NATIVE:-ON}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  server-vulkan:
+    <<: *server
+    profiles: [vulkan]
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-vulkan
+    build:
+      <<: *build
+      args:
+        BACKEND: vulkan
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        NATIVE: ${NATIVE:-ON}
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-44}"
+
+  # Optional: HTTPS and an API key in front of the server, for access beyond your own network
+  proxy:
+    profiles: [proxy]
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      WHISPER_DOMAIN: ${WHISPER_DOMAIN:-localhost}
+      WHISPER_API_KEY: ${WHISPER_API_KEY:-}
+    # No key, no proxy: refuse to start rather than guard the server with an empty or short key
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        if [ "$${#WHISPER_API_KEY}" -lt 32 ]; then
+        echo "proxy: set WHISPER_API_KEY in .env to at least 32 characters (openssl rand -hex 32)" >&2; exit 1; fi;
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "${PROXY_BIND:-0.0.0.0}:${PROXY_PORT:-443}:443"
+      - "${PROXY_BIND:-0.0.0.0}:${PROXY_HTTP_PORT:-80}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  models:
+  caddy:
