@@ -1,8 +1,8 @@
 version: 2
 updates:
-  # Python packages of the Windows dictation app
+  # Python packages of the dictation app and of the tests
   - package-ecosystem: pip
-    directory: /windows
+    directories: ["/dictate", "/tests"]
     schedule:
       interval: weekly
     groups:

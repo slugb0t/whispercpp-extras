@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Starts whisper-server at login on macOS (a LaunchAgent). Not tested yet: see docs/server-setup.md.
+  1. Replace every YOU with your user name (launchd does not understand ~).
+  2. mkdir -m 700 -p ~/Library/Caches/whisper-server
+     (uploads are written there briefly; the shared /tmp would let other users of the Mac read them)
+  3. cp whisper-server.plist ~/Library/LaunchAgents/local.whisper-server.plist
+  4. launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.whisper-server.plist
+  Stop: launchctl bootout gui/$(id -u)/local.whisper-server
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.whisper-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/whisper.cpp/build/bin/whisper-server</string>
+    <string>--host</string><string>127.0.0.1</string>
+    <string>--port</string><string>8080</string>
+    <string>--model</string><string>/Users/YOU/whisper-models/ggml-large-v3-turbo-q8_0.bin</string>
+    <string>--vad</string>
+    <string>--vad-model</string><string>/Users/YOU/whisper-models/ggml-silero-v6.2.0.bin</string>
+    <string>--language</string><string>en</string>
+    <string>--convert</string>
+    <string>--tmp-dir</string><string>/Users/YOU/Library/Caches/whisper-server</string>
+    <string>--request-path</string><string>/v1</string>
+    <string>--inference-path</string><string>/audio/transcriptions</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- the convert option runs ffmpeg: where Homebrew puts it (Apple silicon) -->
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <!-- files the server creates are readable by you only -->
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/Library/Logs/whisper-server.log</string>
+</dict>
+</plist>

@@ -2,16 +2,21 @@
 dictate_sounds: soft chimes for dictation, made on the fly (no sound files to ship).
 
 Each note is a sine tone with a short, soft mallet touch, a 5 ms fade-in and a gentle decay,
-so there are no clicks. The WAV files are written to %LOCALAPPDATA%\\whisper-dictate\\sounds at
-start-up (double-click one to hear it) and played without blocking.
+so there are no clicks. The sounds are also written as WAV files to the app's folder at
+start-up (open one to hear it). They play without blocking: on Windows with the system's own
+player, elsewhere through sounddevice (PortAudio), which the app already uses for the mic.
 """
 from __future__ import annotations
 
 import array
+import logging
 import math
+import sys
+import threading
 import wave
-import winsound
 from pathlib import Path
+
+log = logging.getLogger("dictate")
 
 RATE = 44100
 
@@ -26,7 +31,7 @@ SOUNDS = {
 }
 
 
-def _render(notes, volume: float) -> array.array:
+def render(notes, volume: float) -> array.array:
     length = max(start + decay * 6 for start, _, decay in notes) / 1000
     out = [0.0] * int(length * RATE)
     for start, freq, decay in notes:
@@ -50,19 +55,35 @@ class Sounds:
     def __init__(self, folder: Path, on: bool = True, volume: float = 0.5):
         self.on = on
         self.files: dict[str, Path] = {}
+        self.pcm: dict[str, bytes] = {}
         if not on:
             return
         folder.mkdir(parents=True, exist_ok=True)
         for name, notes in SOUNDS.items():
+            pcm = render(notes, volume).tobytes()
             path = folder / f"{name}.wav"
             with wave.open(str(path), "wb") as w:
                 w.setnchannels(1)
                 w.setsampwidth(2)
                 w.setframerate(RATE)
-                w.writeframes(_render(notes, volume).tobytes())
-            self.files[name] = path
+                w.writeframes(pcm)
+            self.files[name], self.pcm[name] = path, pcm
 
     def __call__(self, name: str):
-        if self.on and name in self.files:
+        if not (self.on and name in self.files):
+            return
+        if sys.platform == "win32":
+            import winsound
             winsound.PlaySound(str(self.files[name]),
                                winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        else:
+            threading.Thread(target=self._play, args=(self.pcm[name],), daemon=True).start()
+
+    @staticmethod
+    def _play(pcm: bytes):
+        try:
+            import sounddevice as sd
+            with sd.RawOutputStream(samplerate=RATE, channels=1, dtype="int16") as out:
+                out.write(pcm)
+        except Exception as e:       # no output device: dictation still works, just quietly
+            log.warning("could not play a sound: %s", e)

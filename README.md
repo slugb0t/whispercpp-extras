@@ -1,65 +1,116 @@
 # whispercpp-extras
 
-Add-ons for a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech-to-text server:
+**Hold a key, talk, and your words appear in whatever window you're typing in, while you speak.** Speech recognition runs on your own [whisper.cpp](https://github.com/ggml-org/whisper.cpp) server, so your audio never leaves machines you control.
 
-- **Hold-to-talk dictation for Windows.** Hold a key, talk, let go. Words appear in whatever window has focus while you talk, fix themselves as more speech comes in, and get one last correction from a full pass when you let go. A small on-screen pill shows that it is listening.
+![Live words: the text appears while talking, a word fixes itself as more speech comes in, and the pill at the bottom shows the voice level](docs/images/live-words.gif)
+
+What's in the box:
+
+- **Dictation for Windows and Linux** (macOS support is written but not tested yet). Hold a key, talk, let go. Words appear while you talk, fix themselves as more speech comes in, and get one last correction from a full pass when you let go. Works in editors, browsers, chat apps and terminals. A small pill at the bottom of the screen shows what it's doing.
 - **`transcribe`**, a command for files: voice memos, recordings, videos, subtitles.
-- **Server scripts** to build whisper.cpp with CUDA, fetch and verify the models, run `whisper-server` as a hardened systemd service, and check for new whisper.cpp releases. Tested in an unprivileged Proxmox container sharing the host's GPU.
+- **Server setups** for `whisper-server`: Docker (CPU, NVIDIA or AMD/Intel), a hardened systemd service (also inside a Proxmox container sharing a GPU), the official Windows build, or macOS with Metal. Plus model download with checksums, an optional HTTPS proxy with an API key, and a watch for new whisper.cpp releases.
 
-**This is not a fork.** whisper.cpp is built unchanged from its official release tags, and everything here talks to its stock `whisper-server` over HTTP. This repo only maintains the tools around it.
+**This is not a fork.** whisper.cpp is built unchanged from its official release tags, and everything here talks to its stock `whisper-server` over HTTP.
 
 ![The on-screen pill: recording, transcribing, nothing heard, mic silent, copied to clipboard, server not reachable](docs/images/pill-states.png)
+
+## Why not just whisper.cpp?
+
+whisper.cpp is the engine: it turns audio into text, very fast, on your own hardware. It comes with a command-line tool, an HTTP server and a live-microphone demo that prints to its own terminal. What it doesn't try to be is a dictation tool you use all day. That's the gap this repo fills:
+
+| You want to | whisper.cpp alone | With these add-ons |
+|---|---|---|
+| Talk into any app: editor, browser, chat, terminal | Not covered | Hold a key; the words land in the window you're in |
+| See words while talking, without losing accuracy | The stream demo transcribes short slices, which garbles numbers and names | Re-reads everything said so far and fixes earlier words in place ([how](docs/live-words.md)) |
+| Use one GPU for your laptop, desktop and phone | The server exists; the rest is up to you | Clients for each, plus ready server setups with silence detection, sandboxing and checksummed models |
+| Dictate into a terminal or SSH session safely | Not covered | Never presses Enter, always one line, stops typing if you switch windows |
+| Transcribe a video or voice memo from any machine | Run the model where the file is | `transcribe memo.m4a` sends it to the server; subtitles with `-f srt` |
+| Hear about whisper.cpp updates | Watch the releases yourself | An issue opens here when a new release is out |
+
+And compared with other dictation tools: built-in dictation (Windows voice typing, macOS Dictation) is convenient, but you can't pick the model or teach it your vocabulary, and depending on the system and language the audio may go to the vendor's servers. Many Whisper dictation apps run the model on the same computer, so every machine needs a strong GPU. Here, one server does the work for every device, and a laptop without a GPU gets GPU speed.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-  D["Windows dictation<br>hold Right Ctrl"] -->|audio, about once a second| S["whisper-server<br>(whisper.cpp, unchanged)"]
-  T["transcribe<br>bash + curl"] -->|any audio or video file| S
-  P["Phone shortcut<br>or browser"] -->|upload| S
-  S --> G[NVIDIA GPU]
+  subgraph Clients
+    D["Dictation app<br>Windows, Linux, macOS"]
+    T["transcribe<br>bash + curl"]
+    P["Phone shortcut<br>or browser"]
+  end
+  subgraph Server["Your server"]
+    S["whisper-server<br>(whisper.cpp, unchanged)"]
+    G["GPU: NVIDIA, AMD, Intel, Apple<br>(or CPU)"]
+    S --> G
+  end
+  D -->|"audio, about once a second while you talk"| S
+  T -->|"any audio or video file"| S
+  P -->|upload| S
 ```
 
 All clients use one OpenAI-style endpoint: `POST http://<server>:<port>/v1/audio/transcriptions`.
 
-## What is in the repo
+## What works where
 
-| Path | What it is |
+| | Windows 10/11 | Linux X11 | Linux Wayland | macOS |
+|---|---|---|---|---|
+| Hold a key to talk | Yes | Yes | Through desktop shortcuts ([below](#linux)) | Yes |
+| Words appear while you talk | Yes | Yes, with a non-modifier hotkey | Sway; other wlroots desktops such as Hyprland. Elsewhere the text arrives when you let go | Yes |
+| Typing | Any app not running as administrator | Any app | `wtype` (wlroots), else `ydotool`, else clipboard | Any app |
+| On-screen pill | Yes | Yes | Yes (GNOME: through XWayland) | Yes |
+| Tray icon | Yes | Yes | Yes (GNOME needs the AppIndicator extension) | Menu bar |
+| Tested | By hand and in [6 apps](docs/live-words.md#tested-apps) | Automatically, in a container | Automatically, Sway in a container | **Not yet** |
+
+macOS support is written but has not run on a Mac yet. Reports and fixes are welcome.
+
+## Install
+
+You need a server (once), then the dictation app and/or `transcribe` on each computer.
+
+### 1. A server
+
+| Option | Good for |
 |---|---|
-| `windows/dictate.py` | The dictation app: tray icon, global hotkey, microphone, live words, final pass |
-| `windows/dictate_overlay.py` | The on-screen pill (layered Win32 window drawn with Pillow; never takes focus, clicks go through) |
-| `windows/dictate_typing.py` | Types and corrects text in any window with key presses (Backspace only what changed) |
-| `windows/dictate_sounds.py` | Soft chimes for start, stop and problems, generated at start-up |
-| `cli/transcribe` | Command-line client for files |
-| `server/whisper-build` | Build a whisper.cpp release with CUDA into `/opt/whisper.cpp/<tag>` (side by side, so switching back is one symlink) |
-| `server/whisper-model-fetch` | Download large-v3-turbo (8-bit) and the Silero VAD model, checking SHA-256 |
-| `server/whisper-server.service` | systemd unit with sandboxing and a memory cap |
-| `server/whisper-update-check` | Compare the installed whisper.cpp with the latest release |
-| `WHISPER_CPP_VERSION` | The whisper.cpp release these tools were last tested with |
+| [Docker](docs/server-setup.md#docker) | Any Linux machine, or a Windows PC with Docker Desktop. NVIDIA, AMD/Intel or CPU |
+| [Linux service](docs/server-setup.md#linux-service-systemd) | A home server, VM or Proxmox container with an NVIDIA GPU, without Docker |
+| [Windows zip](docs/server-setup.md#windows-prebuilt-zip) | Trying it on a Windows PC |
+| [macOS](docs/server-setup.md#macos-from-source) | A Mac with Apple silicon |
 
-## Quick start
-
-### 1. Server
-A Linux machine (or container) with an NVIDIA GPU, Debian 13 tested. Full steps: [docs/server-setup.md](docs/server-setup.md). In short:
+Quickest, with Docker:
 
 ```bash
-install -m 755 server/whisper-build server/whisper-model-fetch server/whisper-update-check /usr/local/sbin/
-install -m 644 server/whisper-build.env.example /etc/default/whisper-build      # set CUDA_VER and CUDA_ARCH
-whisper-build "$(cat WHISPER_CPP_VERSION)"
-ln -sfn "/opt/whisper.cpp/$(cat WHISPER_CPP_VERSION)" /opt/whisper.cpp/current
-whisper-model-fetch
-install -m 644 server/whisper-server.env.example /etc/default/whisper-server   # port, language, word list
-install -m 644 server/whisper-server.service /etc/systemd/system/
-systemctl enable --now whisper-server
-curl http://localhost:8080/v1/health                                          # {"status":"ok"}
+git clone https://github.com/slugb0t/whispercpp-extras
+cd whispercpp-extras/server/docker
+cp .env.example .env          # set COMPOSE_PROFILES=cpu, cuda or vulkan
+docker compose up -d          # builds whisper.cpp, downloads the models, starts the server
+curl http://127.0.0.1:8080/v1/health          # {"status":"ok"}
 ```
 
-### 2. Windows dictation
-Windows 10 or 11 with Python 3.11 or newer (tested with 3.13). In PowerShell:
+A GPU makes the difference between words appearing as you talk and text arriving a few seconds after you stop ([numbers](docs/server-setup.md#how-fast)).
+
+### 2. Point the clients at it
+
+Every client reads the server address from `WHISPER_URL`, or from the first line of `~/.config/whisper/url` (on Windows `C:\Users\<you>\.config\whisper\url`):
+
+```bash
+mkdir -p ~/.config/whisper
+echo "http://YOUR-SERVER:8080/v1/audio/transcriptions" > ~/.config/whisper/url
+```
+
+If the server sits behind the proxy with an API key, put the key in `~/.config/whisper/api_key` too ([security](docs/security.md#reverse-proxy-with-an-api-key)).
+
+### 3. The dictation app
+
+Python 3.11 or newer.
+
+<details>
+<summary><b>Windows</b></summary>
+
+In PowerShell:
 
 ```powershell
 git clone https://github.com/slugb0t/whispercpp-extras
-cd whispercpp-extras\windows
+cd whispercpp-extras\dictate
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 New-Item -ItemType Directory -Force "$HOME\.config\whisper" | Out-Null
@@ -77,61 +128,190 @@ $s.Arguments = "`"$PWD\dictate.py`""
 $s.WorkingDirectory = "$PWD"
 $s.Save()
 ```
+</details>
 
-Other checks: `dictate.py --demo` shows every state of the pill once; `dictate.py --test file.wav` transcribes a file.
+<details>
+<summary><b>Linux</b></summary>
 
-### 3. `transcribe`
-Needs bash and curl (Linux, or Git Bash on Windows).
+System packages first. Debian and Ubuntu (tested on Debian 13):
 
 ```bash
-install -m 755 cli/transcribe ~/bin/        # or /usr/local/bin
-mkdir -p ~/.config/whisper && echo "http://YOUR-SERVER:8080/v1/audio/transcriptions" > ~/.config/whisper/url
-transcribe memo.m4a                         # prints the text
-transcribe -f srt -s talk.mp4               # writes talk.mp4.srt
+sudo apt install python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 \
+  gir1.2-ayatanaappindicator3-0.1 libportaudio2 xclip                   # all desktops
+sudo apt install wtype wl-clipboard gir1.2-gtklayershell-0.1            # Wayland
+```
+
+Fedora: `python3-gobject gtk3 libayatana-appindicator-gtk3 portaudio xclip wtype wl-clipboard gtk-layer-shell`. Arch: `python-gobject gtk3 libayatana-appindicator portaudio xclip wtype wl-clipboard gtk-layer-shell`. (Not tested on those yet.)
+
+Then:
+
+```bash
+git clone https://github.com/slugb0t/whispercpp-extras
+cd whispercpp-extras/dictate
+python3 -m venv --system-site-packages .venv     # --system-site-packages: uses the GTK bindings installed above
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python dictate.py
+```
+
+**X11:** hold Right Ctrl and talk. X11 applies a held Ctrl, Alt, Shift or Super to typed keys as well, so with Right Ctrl the text appears when you let go. For words while you talk, pick a key that isn't a modifier in `~/.config/whisper/dictate.json`, for example `{"hotkey": "menu"}` (or `pause`, `scroll_lock`, `insert`, `f9`).
+
+**Wayland** does not let programs watch the keyboard, so the hotkey is a desktop shortcut that runs a command. Hold-to-talk on Sway:
+
+```
+bindsym --no-repeat Pause exec ~/whispercpp-extras/dictate/.venv/bin/python ~/whispercpp-extras/dictate/dictate.py start
+bindsym --release Pause exec ~/whispercpp-extras/dictate/.venv/bin/python ~/whispercpp-extras/dictate/dictate.py stop
+```
+
+Hyprland: the same two commands with `bind = , Pause, exec, ... start` and `bindr = , Pause, exec, ... stop`. GNOME and KDE: add a custom shortcut in Settings that runs `... dictate.py toggle` (press once to start, again to stop). `cancel` and `status` work too.
+
+Start it at login with a file `~/.config/autostart/whisper-dictate.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Whisper dictation
+Exec=/home/YOU/whispercpp-extras/dictate/.venv/bin/python /home/YOU/whispercpp-extras/dictate/dictate.py
+```
+
+(On Sway, an `exec` line in the config does the same.)
+</details>
+
+<details>
+<summary><b>macOS (not tested yet)</b></summary>
+
+```bash
+git clone https://github.com/slugb0t/whispercpp-extras
+cd whispercpp-extras/dictate
+python3 -m venv .venv                     # Python 3.11+ from python.org or Homebrew
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python dictate.py               # hold Right Option and talk
+```
+
+macOS asks for three permissions for the app that runs it (Terminal, iTerm, ...): **Microphone**, **Accessibility** (to type) and **Input Monitoring** (to see the hotkey). Grant them in System Settings > Privacy & Security, then start it again.
+</details>
+
+Check it: `dictate.py --demo` shows every state of the pill once; `dictate.py --test file.wav` sends a file to the server and prints the text.
+
+### 4. `transcribe`
+
+Needs bash and curl: Linux, macOS, or Git Bash on Windows.
+
+```bash
+install -m 755 cli/transcribe ~/.local/bin/   # or anywhere on your PATH
+transcribe memo.m4a                           # prints the text
+transcribe -f srt -s talk.mp4                 # writes talk.mp4.srt
+transcribe -l auto interview.mp3              # detect the language
 transcribe -h
 ```
 
-## Dictation settings
-Optional file `~/.config/whisper/dictate.json` (on Windows `C:\Users\<you>\.config\whisper\dictate.json`). Quit and start the app after a change.
+## Use
+
+- **Hold the hotkey, talk, let go.** Default: Right Ctrl (Windows, Linux), Right Option (macOS). Words appear as you talk; the final pass tidies them up when you let go.
+- **Shortcuts still work.** Pressing another key while holding the hotkey cancels the dictation and passes the shortcut on: Right Ctrl + C still copies.
+- **Don't click inside the text while talking.** Corrections are Backspaces from where the cursor is.
+- **If typing is impossible** (you switched windows, an administrator window on Windows, Wayland without `wtype`), the text goes to the clipboard and the pill says so.
+- **Commands** for scripts and shortcuts: `dictate.py start`, `stop`, `toggle`, `cancel`, `status`.
+- **From a phone:** no app can type into other apps there, but a phone can upload a recording to the same endpoint, for example an iOS Shortcut with "Get Contents of URL" (form field `file`, plus `response_format` = `text`).
+
+### Settings
+
+Optional file `~/.config/whisper/dictate.json`. Quit and start the app after a change.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `hotkey` | `"ctrl_r"` | Key to hold: `ctrl_r`, `alt_r`, `shift_r`, `scroll_lock`, `pause`, `f13` ... |
-| `mic` | `""` | Part of a microphone name; empty = Windows default input |
-| `language` | `"en"` | `"auto"`, `"es"`, ... |
-| `prompt` | `""` | Words to expect; empty = the server's word list |
+| `hotkey` | `"ctrl_r"` (macOS `"alt_r"`) | Key to hold: `ctrl_r`, `alt_r`, `shift_r`, `cmd_r`, `menu`, `pause`, `scroll_lock`, `insert`, `f1` to `f24` |
+| `mic` | `""` | Part of a microphone name (see `--list-mics`); empty = the system's default input |
+| `language` | `"en"` | `"auto"`, `"es"`, `"de"`, ... |
+| `prompt` | `""` | Words to expect, e.g. `"Kubernetes, PostgreSQL"`; empty = the server's list |
 | `beeps` | `true` | Soft chimes on start, stop and problems |
 | `sound_volume` | `0.5` | 0.1 quiet to 1.0 loud |
 | `overlay` | `true` | The on-screen pill |
 | `live` | `true` | Words appear while you talk; `false` = all at once when you let go |
 | `live_skip` | `[]` | Programs that only get the final text, e.g. `["winword.exe"]` |
-| `slow_apps` | `{"notepad.exe": 25}` | Milliseconds per key for programs that lose keys typed at full speed |
+| `slow_apps` | `{"notepad.exe": 25}` on Windows | Milliseconds per key, for programs that lose keys typed at full speed |
 | `min_seconds` / `max_seconds` | `0.4` / `300` | Shorter presses are ignored; longer recordings stop by themselves |
 | `trailing_space` | `true` | Add a space after the text |
 
-The text is always one line and Enter is never pressed, so dictating into a terminal never runs anything by itself.
+## Security
 
-## Live words
-About once a second the app sends everything said so far to the server again, types the new words, and erases and retypes words that changed (for example "Proxmox Container" becomes "Proxmox container 107," once the next second of speech is in). When you let go, a full pass over the whole recording corrects the text, so the result is as accurate as transcribing at the end. Details, measured costs and the apps it was tested in: [docs/live-words.md](docs/live-words.md).
+Short version ([details](docs/security.md)):
 
-Things to know:
-- The hotkey is hidden from other programs while you hold it, so the letters typed meanwhile are not Ctrl shortcuts. Right Ctrl together with another key still works as a shortcut and cancels the dictation. Right Ctrl with a mouse click or scroll does not; use left Ctrl.
-- Don't click inside the text while talking: corrections are Backspaces from where the cursor is.
-- Long dictations cost more server time, because each re-read covers everything said so far. Short bites are cheap.
+- Audio goes only to the server you set, only while you hold the key. No telemetry, no cloud.
+- The app's log has lengths and timings, never your words. The server keeps nothing on disk.
+- **`whisper-server` has no login.** Keep it on your own network or a VPN. To share it further, put the included Caddy proxy in front: HTTPS plus an API key, which the dictation app and `transcribe` send for you.
+- Uploads in other formats go through ffmpeg; both server setups run it as an unprivileged user in a read-only, locked-down sandbox.
+- Dictating into a terminal can't run anything by itself: Enter is never pressed.
+- If the proxy is turned on without an API key, it refuses to start instead of running unprotected. An API key sent over plain `http://` to another machine gets a warning.
+- Found a problem? Report it privately: [SECURITY.md](SECURITY.md).
 
-## Limits
-- The dictation app is Windows only. `transcribe` and the server scripts are Linux (and Git Bash).
-- Windows does not let a normal app type into programs running as administrator.
-- On phones, no app can type into other apps, so there are no live words there. A phone can still upload audio to the same endpoint (for example an iOS Shortcut with "Get Contents of URL").
-- `whisper-server` has no login. Keep it on your home network or a VPN; don't expose it to the internet.
+## Maintain
 
-## Staying up to date
-- **whisper.cpp:** not maintained here. A weekly workflow opens an issue when a newer whisper.cpp release than `WHISPER_CPP_VERSION` is out. On the server, `whisper-update-check` says what to do. See [docs/updating.md](docs/updating.md).
-- **Python packages:** Dependabot opens pull requests for `windows/requirements.txt`.
+| What | How |
+|---|---|
+| whisper.cpp | Not maintained here. A weekly workflow opens an issue when a newer release than `WHISPER_CPP_VERSION` is out; [docs/updating.md](docs/updating.md) has the steps per setup |
+| The app | `git pull`, then `pip install -r requirements.txt` in the venv, then restart it |
+| Python packages | Dependabot pull requests (weekly), tested by CI before merging |
+| Uninstall | Delete the folder and `~/.config/whisper`; the app's own folder holds its log and sounds: `%LOCALAPPDATA%\whisper-dictate`, `~/.local/state/whisper-dictate` or `~/Library/Application Support/whisper-dictate`. Server: `docker compose down -v`, or disable the service and delete `/opt/whisper.cpp` and `/var/lib/whisper` |
+
+## Troubleshooting
+
+| You see | Try |
+|---|---|
+| Red pill "Server not reachable" | `curl http://YOUR-SERVER:8080/v1/health`. Wrong URL, server down, firewall, or VPN off |
+| "Mic is silent: check mute" | The mic is muted or the wrong one is used: `dictate.py --list-mics`, then set `mic` |
+| "Copied: paste with Ctrl+V" | It couldn't type: you switched windows, the window runs as administrator (Windows), or Wayland without `wtype`. Paste it |
+| Words appear only when you let go | Live words are off: no GPU (`"live": false` is the better setting then), a modifier hotkey on X11, GNOME on Wayland, or the app is in `live_skip` |
+| Jumbled or missing letters in one program | Add it to `slow_apps` |
+| Names and jargon come out wrong | Add them to the server's prompt (`WHISPER_PROMPT`) or to `prompt` |
+| Hotkey does nothing | Check the log (tray menu > Open log). X11: another program has the key. macOS: the permissions above. Wayland: set up the shortcut |
+| No tray icon on Linux | The log says why. It needs a D-Bus session, which every desktop has: start the app from your desktop (autostart), not over SSH or on a bare X server. GNOME also needs the AppIndicator extension |
+| `dictate.py toggle` says "dictation is not running" | Start the app first; the commands talk to the running app |
+| `404` from the server | The server was started without `--request-path /v1 --inference-path /audio/transcriptions` (or from Git Bash without `MSYS_NO_PATHCONV=1`) |
+
+## FAQ
+
+**Does it work without a GPU?** Yes, more slowly: a modern 8-core CPU takes about 6 seconds for 11 seconds of speech. Turn live words off (`"live": false`) and the text arrives a few seconds after you let go.
+
+**Which languages?** Whisper's: about 100. Set `language` (or `"auto"`). Accuracy is best in widely spoken languages.
+
+**Can I use a different model?** Yes. Any ggml Whisper model from [whisper.cpp's model list](https://huggingface.co/ggerganov/whisper.cpp) works: download it next to the others and point `--model` at it. Smaller models (base, small) are faster on a CPU and less accurate. large-v3-turbo was trained without translation, so for `transcribe -t` use a full large model.
+
+**Several computers on one server?** Yes. Requests queue, so two people dictating at once each wait about a second longer.
+
+**Does it need the internet?** Only to install. After that, everything runs on your network.
+
+**Can I use another speech API?** It is built for `whisper-server`. Other servers that accept the same form upload (`file`, `response_format=text`) may work, but none are tested.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `dictate/dictate.py` | The dictation app: hotkey, microphone, live words, final pass, tray, commands |
+| `dictate/dictate_windows.py`, `dictate_linux.py`, `dictate_macos.py` | Keys, hotkey, pill window and clipboard for each system |
+| `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
+| `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
+| `cli/transcribe` | Command-line client for files |
+| `server/docker/` | Dockerfile, compose file, `.env.example`, Caddyfile |
+| `server/whisper-build`, `whisper-model-fetch`, `whisper-server.service`, `whisper-update-check` | The systemd setup |
+| `server/macos/whisper-server.plist` | Start the server at login on a Mac |
+| `tests/` | Unit tests (`pytest tests`) and the Linux desktop tests (`tests/linux/`, in Docker) |
+| `WHISPER_CPP_VERSION` | The whisper.cpp release these tools were last tested with |
+| `SECURITY.md`, `docs/security.md` | How to report a problem; what leaves your computer and how to run the server safely |
+
+## Development
+
+```bash
+pip install -r dictate/requirements.txt -r tests/requirements.txt
+python -m pytest tests                                    # no server, mic or desktop needed
+docker build -f tests/linux/Dockerfile -t linux-test . && docker run --rm linux-test    # X11 + Wayland
+```
+
+CI runs the unit tests on Linux (Python 3.11 and 3.13) and the Linux desktop tests on every push and pull request; Windows and macOS runners are added once the repository is public.
 
 ## Credits and license
+
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) does the speech recognition; this repo only adds tools around it.
 - Models are downloaded at install time and not included: OpenAI's Whisper large-v3-turbo in whisper.cpp's format, and the [Silero VAD](https://github.com/snakers4/silero-vad) model (MIT) in whisper.cpp's format.
-- The Windows app uses pynput, pystray, sounddevice and Pillow, installed from PyPI.
+- The app uses Pillow, sounddevice, pystray, pynput, python-xlib and PyObjC, installed from PyPI.
 
 MIT, see [LICENSE](LICENSE).

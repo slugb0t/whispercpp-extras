@@ -1,20 +1,22 @@
 #!/bin/bash
 # whisper-model-fetch: download the speech model and the voice activity detection (VAD) model
 # and verify their SHA-256. Files that are already there and correct are skipped, so it is safe
-# to run again (for example after restoring a backup that left the models out). Run as root.
+# to run again (for example after restoring a backup that left the models out). Run it as the
+# user that owns the models folder. Works on Linux, macOS and in Git Bash on Windows.
 #
 # Settings (environment): WHISPER_MODELS_DIR (default /var/lib/whisper/models)
 set -euo pipefail
 M=${WHISPER_MODELS_DIR:-/var/lib/whisper/models}
 mkdir -p "$M"
+if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi   # macOS: shasum
 
 get() { # url file sha256
   local url=$1 dest=$M/$2 sum=$3
-  if [ -f "$dest" ] && echo "$sum  $dest" | sha256sum -c --quiet 2>/dev/null; then
+  if [ -f "$dest" ] && echo "$sum  $dest" | $SHA -c --status 2>/dev/null; then
     echo "ok (already there) $2"; return
   fi
   curl -fL --retry 5 --retry-delay 10 -C - -o "$dest.part" "$url"
-  echo "$sum  $dest.part" | sha256sum -c --quiet
+  echo "$sum  $dest.part" | $SHA -c --quiet
   mv "$dest.part" "$dest"
   chmod 644 "$dest"
   echo "verified $2"

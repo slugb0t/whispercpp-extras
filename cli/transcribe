@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # transcribe: send audio or video files to a whisper.cpp server (whisper-server) and print the text.
-# Works on Linux and in Git Bash on Windows. Needs bash and curl.
+# Works on Linux, macOS and in Git Bash on Windows. Needs bash and curl.
 #
 # Server address: $WHISPER_URL, else the first line of ~/.config/whisper/url
 #   e.g. http://whisper.lan:8080/v1/audio/transcriptions
+# API key (optional, for a server behind a reverse proxy that checks one): $WHISPER_API_KEY,
+#   else the first line of ~/.config/whisper/api_key. Sent as "Authorization: Bearer ...".
 set -euo pipefail
 
 usage() {
@@ -39,10 +41,16 @@ done
 shift $((OPTIND - 1))
 [ $# -ge 1 ] || { usage >&2; exit 2; }
 
+CONF_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/whisper
 URL=${WHISPER_URL:-}
-CONF=${XDG_CONFIG_HOME:-$HOME/.config}/whisper/url
-if [ -z "$URL" ] && [ -f "$CONF" ]; then URL=$(head -n1 "$CONF" | tr -d '\r[:space:]'); fi
-[ -n "$URL" ] || { echo "transcribe: set WHISPER_URL or put the server URL in $CONF" >&2; exit 2; }
+if [ -z "$URL" ] && [ -f "$CONF_DIR/url" ]; then URL=$(head -n1 "$CONF_DIR/url" | tr -d '\r[:space:]'); fi
+[ -n "$URL" ] || { echo "transcribe: set WHISPER_URL or put the server URL in $CONF_DIR/url" >&2; exit 2; }
+KEY=${WHISPER_API_KEY:-}
+if [ -z "$KEY" ] && [ -f "$CONF_DIR/api_key" ]; then KEY=$(head -n1 "$CONF_DIR/api_key" | tr -d '\r[:space:]'); fi
+case $URL in
+  http://localhost[:/]*|http://127.0.0.1[:/]*) ;;
+  http://*) [ -z "$KEY" ] || echo "transcribe: warning: the API key is sent unencrypted over http://; use the proxy's https:// address" >&2 ;;
+esac
 
 case $FORMAT in
   text) EXT=txt ;; srt|vtt|json) EXT=$FORMAT ;; verbose_json) EXT=json ;;
@@ -70,7 +78,13 @@ for f in "$@"; do
   [ "$TRANSLATE" = 1 ] && args+=(--form-string "translate=true")
 
   if [ $# -gt 1 ] || [ "$SAVE" = 1 ]; then echo "transcribing $f ..." >&2; fi
-  if ! out=$(curl "${args[@]}" "$URL"); then
+  # the key reaches curl on stdin as a config line, so it never shows in the process list
+  if [ -n "$KEY" ]; then
+    out=$(printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -K - "${args[@]}" "$URL") && ok=1 || ok=0
+  else
+    out=$(curl "${args[@]}" "$URL") && ok=1 || ok=0
+  fi
+  if [ "$ok" = 0 ]; then
     echo "transcribe: server error for $f: $out" >&2; rc=1; continue
   fi
   if [ "$SAVE" = 1 ] && [ "$f" != "-" ]; then

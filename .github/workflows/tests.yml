@@ -1,0 +1,52 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Unit tests: typing logic, settings, server requests, control commands, pill, sounds, the
+  # transcribe CLI. No desktop or audio device needed.
+  unit-linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r dictate/requirements.txt -r tests/requirements.txt
+      - run: python -m pytest tests -rs
+
+  # The same on Windows and macOS. Those runners cost minutes on a private repository, so they
+  # run once the repository is public.
+  unit-windows-macos:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r dictate/requirements.txt -r tests/requirements.txt
+      - run: python -m pytest tests -rs
+
+  # Linux desktop: the real X11 and Wayland code types into a GTK window, in a container with
+  # Xvfb + Openbox and a headless Sway (see tests/linux/).
+  desktop-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -f tests/linux/Dockerfile -t linux-test .
+      - run: docker run --rm linux-test
