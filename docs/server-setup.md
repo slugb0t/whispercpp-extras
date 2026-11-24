@@ -163,7 +163,7 @@ Settings live in `/etc/default/whisper-server`; restart the service after a chan
 
 | Setting | Notes |
 |---|---|
-| `WHISPER_HOST` | `0.0.0.0` (default) listens on the network; `127.0.0.1` for this machine only |
+| `WHISPER_HOST` | `127.0.0.1` (default): this machine only. For other devices, add the proxy (step 6), or use `0.0.0.0` on a network where you trust every device |
 | `WHISPER_PORT` | Port to listen on |
 | `WHISPER_LANGUAGE` | Default language; clients can send `language=auto` or a code per request |
 | `WHISPER_PROMPT` | Words to expect, comma separated. The biggest accuracy win for names and jargon: without it, "Proxmox" came out as "Proxmix". A client's own prompt replaces the list for that request |
@@ -174,7 +174,23 @@ The service always runs with:
 - `--convert`: uploads go through ffmpeg, so any audio or video format works. Because of that the unit is sandboxed (read-only system, private `/tmp`, no new privileges, memory cap).
 - `--request-path /v1 --inference-path /audio/transcriptions`: OpenAI-style paths, so tools that speak OpenAI's transcription API can use it with the base URL `http://<server>:<port>/v1`.
 
-`whisper-server` has no login. Keep it on your home network or a VPN, or put the proxy from [security.md](security.md) in front.
+`whisper-server` has no login, so the service listens on this machine only until you choose otherwise.
+
+### 6. Share it safely: HTTPS and an API key
+
+Caddy, from your distribution, in front of the service: other devices connect over HTTPS and must send the API key; `whisper-server` itself stays on `127.0.0.1`. It is the same `server/Caddyfile` the Docker setup uses, and costs about 2 ms per request ([security.md](security.md#reverse-proxy-with-an-api-key)).
+
+```bash
+apt install caddy                         # in Debian 12, Ubuntu 24.04 and newer
+install -m 644 server/Caddyfile /etc/caddy/Caddyfile
+install -m 600 server/caddy/whisper.env.example /etc/caddy/whisper.env
+openssl rand -hex 32                      # the key: put it in /etc/caddy/whisper.env, with the name clients use
+install -D -m 644 server/caddy/caddy-whisper.conf /etc/systemd/system/caddy.service.d/whisper.conf
+systemctl daemon-reload && systemctl restart caddy
+curl -i https://<name>/v1/health          # 401 without the key
+```
+
+Keep `WHISPER_HOST=127.0.0.1`. Caddy refuses to start while the key is missing or shorter than 32 characters. Clients: the key goes in `~/.config/whisper/api_key` and the URL becomes `https://<name>/v1/audio/transcriptions`; certificates are explained in [security.md](security.md#reverse-proxy-with-an-api-key).
 
 ### Proxmox container
 An unprivileged container can share the host's GPU with other containers.
@@ -254,11 +270,17 @@ To start it at login, use `server/macos/whisper-server.plist` (the steps are at 
 
 ## Check it works
 
-From any client machine:
+On the server:
 
 ```bash
-curl http://<server>:8080/v1/health                     # {"status":"ok"}
-transcribe some-recording.m4a                           # the words
+curl http://127.0.0.1:8080/v1/health                    # {"status":"ok"}
 ```
 
-The server also has a small upload page for a quick test in a browser: `http://<server>:8080/v1/`.
+From another device, through the proxy (or `http://<server>:8080` if you opened the server to your network):
+
+```bash
+curl -H "Authorization: Bearer <key>" https://<name>/v1/health   # {"status":"ok"}
+transcribe some-recording.m4a                                    # the words
+```
+
+The server also has a small upload page for a quick test in a browser, on the server itself: `http://127.0.0.1:8080/v1/` (the proxy does not pass it on).
