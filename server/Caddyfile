@@ -1,0 +1,43 @@
+# HTTPS, an API key and an allow list in front of whisper-server. Used by both setups:
+#   Docker: the "proxy" profile in docker/compose.yaml (settings in docker/.env)
+#   Linux service: Caddy from your distribution, see caddy/ (settings in /etc/caddy/whisper.env)
+# Clients send "Authorization: Bearer <WHISPER_API_KEY>"; the dictation app and `transcribe`
+# do that when ~/.config/whisper/api_key exists. Make the key with: openssl rand -hex 32
+#
+# WHISPER_DOMAIN: the address clients use. Several: separate with a comma and a space.
+#   This machine's Tailscale name (name.your-tailnet.ts.net): certificate from Tailscale, once
+#     Tailscale's HTTPS is on and Caddy may ask for it (docs/security.md#pick-the-address).
+#   An IP address or "localhost": certificate from Caddy's own authority, which clients have to
+#     be told to trust.
+#   A real name (whisper.example.com): certificate from Let's Encrypt (ports 80 and 443 must
+#     reach this machine).
+#   Any other name counts as public, even one only your network knows, and fails (recent Caddy
+#   excepts *.internal, 2.6 does not).
+# WHISPER_UPSTREAM: where whisper-server listens. Default whisper:8080 (the Docker setup); the
+# Linux service uses 127.0.0.1:8080.
+{$WHISPER_DOMAIN} {
+	@authorized header Authorization "Bearer {$WHISPER_API_KEY}"
+
+	# Only what clients need: transcription and the health check. Not the model switch
+	# (/v1/load), which anyone could use to knock the server over, nor the browser upload page.
+	@allowed path /v1/audio/transcriptions /v1/health
+
+	handle @authorized {
+		handle @allowed {
+			request_body {
+				max_size 500MB
+			}
+			reverse_proxy {$WHISPER_UPSTREAM:whisper:8080} {
+				# whisper-server allows every web page to read its answers (Access-Control-Allow-Origin: *)
+				header_down -Access-Control-Allow-Origin
+			}
+		}
+		handle {
+			respond "not available through the proxy" 404
+		}
+	}
+
+	handle {
+		respond "unauthorized" 401
+	}
+}

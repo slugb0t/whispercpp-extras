@@ -94,10 +94,17 @@ Every client reads the server address from `WHISPER_URL`, or from the first line
 
 ```bash
 mkdir -p ~/.config/whisper
-echo "http://YOUR-SERVER:8080/v1/audio/transcriptions" > ~/.config/whisper/url
+echo "http://127.0.0.1:8080/v1/audio/transcriptions" > ~/.config/whisper/url      # server on this computer
 ```
 
-If the server sits behind the proxy with an API key, put the key in `~/.config/whisper/api_key` too ([security](docs/security.md#reverse-proxy-with-an-api-key)).
+The server listens on its own computer only, at first. For other devices, turn on the proxy and use its address (the machine's Tailscale name, its IP or a domain: [pick one](docs/security.md#pick-the-address)) and key instead:
+
+```bash
+echo "https://whisper.example.com/v1/audio/transcriptions" > ~/.config/whisper/url
+echo "<the key>" > ~/.config/whisper/api_key && chmod 600 ~/.config/whisper/api_key
+```
+
+Details, and the plain-HTTP alternative for a network where you trust every device: [security](docs/security.md#the-server-has-no-login).
 
 ### 3. The dictation app
 
@@ -114,7 +121,7 @@ cd whispercpp-extras\dictate
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 New-Item -ItemType Directory -Force "$HOME\.config\whisper" | Out-Null
-Set-Content -Encoding ascii "$HOME\.config\whisper\url" "http://YOUR-SERVER:8080/v1/audio/transcriptions"
+Set-Content -Encoding ascii "$HOME\.config\whisper\url" "http://127.0.0.1:8080/v1/audio/transcriptions"   # or the proxy's https:// address
 .venv\Scripts\python dictate.py --list-mics     # optional: see the microphones
 .venv\Scripts\pythonw dictate.py                # tray icon appears; hold Right Ctrl and talk
 ```
@@ -238,7 +245,7 @@ Short version ([details](docs/security.md)):
 
 - Audio goes only to the server you set, only while you hold the key. No telemetry, no cloud.
 - The app's log has lengths and timings, never your words. The server keeps nothing on disk.
-- **`whisper-server` has no login.** Keep it on your own network or a VPN. To share it further, put the included Caddy proxy in front: HTTPS plus an API key, which the dictation app and `transcribe` send for you.
+- **`whisper-server` has no login, no HTTPS, and lets any web page call it.** Both server setups therefore listen on their own machine only. **Sharing with other devices? Use the included Caddy proxy**: HTTPS plus an API key costs about 2 ms per request, and the dictation app and `transcribe` send for you.
 - Uploads in other formats go through ffmpeg; both server setups run it as an unprivileged user in a read-only, locked-down sandbox.
 - Dictating into a terminal can't run anything by itself: Enter is never pressed.
 - If the proxy is turned on without an API key, it refuses to start instead of running unprotected. An API key sent over plain `http://` to another machine gets a warning.
@@ -257,7 +264,7 @@ Short version ([details](docs/security.md)):
 
 | You see | Try |
 |---|---|
-| Red pill "Server not reachable" | `curl http://YOUR-SERVER:8080/v1/health`. Wrong URL, server down, firewall, or VPN off |
+| Red pill "Server not reachable" | Open your URL with `/health` in place of `/audio/transcriptions` (through the proxy: `curl -H "Authorization: Bearer <key>" ...`). Wrong URL, server down, firewall, or VPN off |
 | "Mic is silent: check mute" | The mic is muted or the wrong one is used: `dictate.py --list-mics`, then set `mic` |
 | "Copied: paste with Ctrl+V" | It couldn't type: you switched windows, the window runs as administrator (Windows), or Wayland without `wtype`. Paste it |
 | Words appear only when you let go | Live words are off: no GPU (`"live": false` is the better setting then), a modifier hotkey on X11, GNOME on Wayland, or the app is in `live_skip` |
@@ -291,7 +298,8 @@ Short version ([details](docs/security.md)):
 | `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
 | `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
 | `cli/transcribe` | Command-line client for files |
-| `server/docker/` | Dockerfile, compose file, `.env.example`, Caddyfile |
+| `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |
+| `server/Caddyfile`, `server/caddy/` | The HTTPS and API key proxy, for both setups |
 | `server/whisper-build`, `whisper-model-fetch`, `whisper-server.service`, `whisper-update-check` | The systemd setup |
 | `server/macos/whisper-server.plist` | Start the server at login on a Mac |
 | `tests/` | Unit tests (`pytest tests`) and the Linux desktop tests (`tests/linux/`, in Docker) |
