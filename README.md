@@ -104,11 +104,29 @@ echo "https://whisper.example.com/v1/audio/transcriptions" > ~/.config/whisper/u
 echo "<the key>" > ~/.config/whisper/api_key && chmod 600 ~/.config/whisper/api_key
 ```
 
-Details, and the plain-HTTP alternative for a network where you trust every device: [security](docs/security.md#the-server-has-no-login).
+Details, and the plain-HTTP alternative for a network where you trust every device: [security](docs/security.md#the-server-has-no-login). The dictation installer (next step) asks for the address and key and writes both files for you.
 
 ### 3. The dictation app
 
 Python 3.11 or newer.
+
+**The installer** does everything below in one go: the Python environment (and on Linux the system packages, after asking), the server address and key (asked; the key is typed hidden and saved readable only by you, in the files `transcribe` reads too), start at login, a test request to the server, and it starts the app. Run it again to update or to change the address or key. Not sure of the address or key? Type `?` at either question to see where to find them. A Tailscale machine's short name is enough; it becomes the full `.ts.net` name, and a server running on the same computer is found by itself.
+
+```powershell
+# Windows, in PowerShell
+git clone https://github.com/slugb0t/whispercpp-extras
+powershell -ExecutionPolicy Bypass -File whispercpp-extras\dictate\install.ps1
+```
+
+```bash
+# Linux, macOS
+git clone https://github.com/slugb0t/whispercpp-extras
+bash whispercpp-extras/dictate/install.sh
+```
+
+For scripts, give the answers as options (`-Url`, `-ApiKeyFile`, `-NoAutostart`, `-NoStart`; Linux and macOS: `--url`, `--api-key-file`, `--no-autostart`, `--no-start`, `--yes`); the top of each script lists them. On Wayland it prints the desktop shortcut to add. The macOS part is not tested yet.
+
+Or step by step:
 
 <details>
 <summary><b>Windows</b></summary>
@@ -297,6 +315,7 @@ Short version ([details](docs/security.md)):
 | `dictate/dictate_windows.py`, `dictate_linux.py`, `dictate_macos.py` | Keys, hotkey, pill window and clipboard for each system |
 | `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
 | `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
+| `dictate/install.ps1`, `dictate/install.sh` | Installers for the dictation app (Windows; Linux and macOS) |
 | `cli/transcribe` | Command-line client for files |
 | `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |
 | `server/Caddyfile`, `server/caddy/` | The HTTPS and API key proxy, for both setups |
