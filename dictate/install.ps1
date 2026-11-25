@@ -1,7 +1,9 @@
 <#
 Sets up the dictation app on this Windows PC: a Python environment next to this script, the
-server address and API key, a Startup shortcut, then starts it. Run it again to update after a
-`git pull`; it keeps your saved address and key unless you give new ones.
+server address and API key (asked by "dictate.py setup", which also checks the server), a Startup
+shortcut, then starts it. Run it again to update after a `git pull`; it keeps your saved address
+and key unless you give new ones. Later, "dictate.py setup" changes them and "dictate.py check"
+tests the server, without running this again.
 
   powershell -ExecutionPolicy Bypass -File dictate\install.ps1
 
@@ -31,112 +33,10 @@ $VenvPython = Join-Path $Venv 'Scripts\python.exe'
 $VenvPythonw = Join-Path $Venv 'Scripts\pythonw.exe'
 $ConfigBase = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $env:USERPROFILE '.config' }
 $Config = Join-Path $ConfigBase 'whisper'
-$UrlFile = Join-Path $Config 'url'
-$KeyFile = Join-Path $Config 'api_key'
-$TranscriptionPath = '/v1/audio/transcriptions'
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 function Write-Note([string]$Text) { Write-Host "    $Text" }
 function Write-Warn([string]$Text) { Write-Host "warning: $Text" -ForegroundColor Yellow }
-
-function Get-FirstLine([string]$Path) {
-    if (Test-Path $Path) {
-        $line = Get-Content -Path $Path -TotalCount 1
-        if ($line) { return $line.Trim() }
-    }
-    return ''
-}
-
-function Show-AddressHelp {
-    Write-Host @'
-    Where to find the server address:
-      - The server runs on this computer: localhost
-      - Through Tailscale (the HTTPS proxy): the server's machine name, from the Machines page
-        of the Tailscale admin console or "tailscale status". The short name is enough.
-      - On a home network without the proxy: its IP and port, like 192.168.1.20:8080
-        (on the server: "hostname -I" on Linux, "ipconfig" on Windows)
-      - A computer that is already set up has it in ~/.config/whisper/url
-        (Windows: %USERPROFILE%\.config\whisper\url)
-      With a port it uses http://, without one https://. Type http:// or https:// to choose.
-'@
-}
-
-function Show-KeyHelp {
-    Write-Host @'
-    Where to find the API key:
-      - Only a server behind the HTTPS proxy has one. Without the proxy (http://), press Enter.
-      - A computer that is already set up has it in ~/.config/whisper/api_key
-        (Windows: %USERPROFILE%\.config\whisper\api_key)
-      - On the server: WHISPER_API_KEY in server/docker/.env (Docker setup) or in
-        /etc/caddy/whisper.env (Linux service). Ask whoever runs it.
-      - No key yet: it is made on the server when the proxy is set up, with
-        "openssl rand -hex 32" (docs/security.md). Every device uses that same key.
-'@
-}
-
-function Resolve-TailscaleName([string]$Name) {
-    # A short machine name ("myserver") -> its full Tailscale name, which the certificate is for
-    if (-not (Get-Command tailscale -ErrorAction SilentlyContinue)) { return $null }
-    $ErrorActionPreference = 'Continue'
-    $json = (& tailscale status --json 2>$null) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or -not $json) { return $null }
-    try { $status = $json | ConvertFrom-Json } catch { return $null }
-    $machines = @($status.Self)
-    if ($status.Peer) { $machines += @($status.Peer.PSObject.Properties | ForEach-Object { $_.Value }) }
-    foreach ($m in $machines) {
-        $dns = "$($m.DNSName)".TrimEnd('.')
-        if ($dns -and ($Name -eq ($dns -split '\.')[0] -or $Name -eq "$($m.HostName)")) { return $dns }
-    }
-    return $null
-}
-
-function Test-LocalServer {
-    $ErrorActionPreference = 'Continue'
-    & $VenvPython -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=1)" 2>$null
-    return $LASTEXITCODE -eq 0
-}
-
-function ConvertTo-ServerUrl([string]$Address) {
-    $u = $Address.Trim()
-    if ($u -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://') {
-        $hostPort = ($u -split '/')[0]
-        $hostName = ($hostPort -split ':')[0]
-        $hasPort = $hostPort -match ':[0-9]+$'
-        if ($hostName -in @('localhost', '127.0.0.1')) {
-            if (-not $hasPort) { $u = "${hostName}:8080" + $u.Substring($hostPort.Length) }
-            $u = "http://$u"
-        } else {
-            if ($hostName -notmatch '\.') {
-                $full = Resolve-TailscaleName $hostName
-                if ($full) {
-                    Write-Note "Tailscale machine $hostName is $full"
-                    $u = $full + $u.Substring($hostName.Length)
-                }
-            }
-            if ($hasPort) { $u = "http://$u" } else { $u = "https://$u" }
-        }
-    }
-    $rest = $u -replace '^[A-Za-z][A-Za-z0-9+.-]*://', ''
-    if ($rest -notmatch '/' -or $rest -match '^[^/]*/$') { $u = $u.TrimEnd('/') + $TranscriptionPath }
-    return $u
-}
-
-function Set-OnlyMeAccess([string]$Path) {
-    # Replace every permission on the file with one: full control for the current user. Written
-    # through .NET, which changes only the permission list; Windows PowerShell's Set-Acl may also
-    # try to rewrite auditing, which needs admin.
-    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $acl = New-Object Security.AccessControl.FileSecurity
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
-    if ($PSVersionTable.PSEdition -eq 'Core') { Set-Acl -LiteralPath $Path -AclObject $acl }
-    else { (Get-Item -LiteralPath $Path).SetAccessControl($acl) }
-}
-
-function Test-PlainHttpIsLocal([string]$Address) {
-    $uri = [Uri]$Address
-    return ($uri.Scheme -ne 'http') -or ($uri.Host -in @('localhost', '127.0.0.1', '[::1]'))
-}
 
 function Find-Python {
     # The py launcher picks the newest installed Python; "python" may be the Store's placeholder,
@@ -162,11 +62,6 @@ function Get-DictateProcesses {
 }
 
 if (-not (Test-Path $App)) { throw "dictate.py not found next to this script ($Here)" }
-foreach ($name in @('WHISPER_URL', 'WHISPER_API_KEY')) {
-    if ([Environment]::GetEnvironmentVariable($name)) {
-        Write-Warn "$name is set in your environment; the app uses it instead of the saved setting"
-    }
-}
 
 # 1. Python
 Write-Step 'Python 3.11 or newer'
@@ -189,100 +84,25 @@ if (Test-Path $VenvPython) {
 & $VenvPython -m pip install --disable-pip-version-check --quiet -r (Join-Path $Here 'requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Installing the Python packages failed (see above)' }
 
-# 3. Server address
-New-Item -ItemType Directory -Force -Path $Config | Out-Null
-$savedUrl = Get-FirstLine $UrlFile
-if (-not $Url) {
-    $default = $savedUrl
-    $prompt = 'Server address (? for help)'
-    if ($savedUrl) {
-        $prompt += " [Enter keeps $savedUrl]"
-    } else {
-        Show-AddressHelp
-        if (Test-LocalServer) {
-            $default = "http://127.0.0.1:8080$TranscriptionPath"
-            $prompt += ' [Enter uses the server found on this computer]'
-        }
-    }
-    while ($true) {
-        $Url = "$(Read-Host $prompt)".Trim()
-        if ($Url -eq '?') { Show-AddressHelp; continue }
-        if (-not $Url) { $Url = $default }
-        if ($Url) { break }
-        Write-Warn 'an address is needed. Type ? for where to find it, or Ctrl+C to stop.'
-    }
-}
-$Url = ConvertTo-ServerUrl $Url
-[IO.File]::WriteAllText($UrlFile, "$Url`n")
-Write-Step "Server: $Url"
-
-# 4. API key: never shown, readable only by you
-$key = ''
+# 3. Server address and API key, then a test request. "dictate.py setup" asks (? there shows
+# where to find them), saves them where the app and transcribe read them, and checks the server.
+# Exit status: 0 the server answered, 1 the check failed (settings saved), 2 stopped.
+$setupArgs = @('setup')
+if ($Url) { $setupArgs += @('--url', $Url) }
 if ($NoApiKey) {
-    if (Test-Path $KeyFile) { Remove-Item -Force $KeyFile; Write-Step 'Removed the saved API key' }
-    else { Write-Step 'No API key' }
-} else {
-    if ($ApiKeyFile) {
-        if (-not (Test-Path -LiteralPath $ApiKeyFile)) { throw "API key file not found: $ApiKeyFile" }
-        $key = "$(Get-Content -Raw -LiteralPath $ApiKeyFile)".Trim()
-    } else {
-        $hint = if (Test-Path $KeyFile) { 'Enter keeps the saved key' } else { 'Enter if the server has none' }
-        if (-not (Test-Path $KeyFile) -and $Url -like 'https://*') { Show-KeyHelp }
-        while ($true) {
-            $secure = Read-Host "API key ($hint; ? for help; typing is hidden)" -AsSecureString
-            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-            try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim() }
-            finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-            if ($key -ne '?') { break }
-            Show-KeyHelp
-        }
-    }
-    if ($key) {
-        if (Test-Path $KeyFile) { Remove-Item -Force $KeyFile }
-        [IO.File]::WriteAllText($KeyFile, '')
-        Set-OnlyMeAccess $KeyFile                      # locked down before the key goes in
-        [IO.File]::WriteAllText($KeyFile, "$key`n")
-        Write-Step "API key saved to $KeyFile ($($key.Length) characters, only you can read it)"
-    } elseif (Test-Path $KeyFile) {
-        Write-Step "Keeping the saved API key ($KeyFile)"
-    } else {
-        Write-Step 'No API key'
-    }
-    $key = $null
+    $setupArgs += '--no-api-key'
+} elseif ($ApiKeyFile) {
+    if (Test-Path -LiteralPath $ApiKeyFile) { $ApiKeyFile = (Resolve-Path -LiteralPath $ApiKeyFile).Path }
+    $setupArgs += @('--api-key-file', $ApiKeyFile)
 }
-if ((Test-Path $KeyFile) -and -not (Test-PlainHttpIsLocal $Url)) {
-    Write-Warn 'the API key would travel unencrypted over http://: use the proxy''s https:// address'
-}
-
-# 5. Check: send half a second of silence with the app's own settings and request code, without
-# starting the app
-$CheckCode = "import sys, time; sys.path.insert(0, sys.argv[1]); import dictate as d; cfg = d.load_settings(type('P', (), {'default_hotkey': '', 'default_slow_apps': {}})()); t = time.monotonic(); text = d.clean(d.transcribe(cfg, open(sys.argv[2], 'rb').read())); print(repr(text), '(%.2f s)' % (time.monotonic() - t))"
-Write-Step 'Checking the server'
-$wav = Join-Path ([IO.Path]::GetTempPath()) 'whisper-install-check.wav'
-& $VenvPython -c "import sys, wave; w = wave.open(sys.argv[1], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(16000)); w.close()" $wav
 $ErrorActionPreference = 'Continue'
-$checkOutput = (& $VenvPython -c $CheckCode $Here $wav 2>&1 | ForEach-Object { "$_" }) -join "`n"
-$checkCode = $LASTEXITCODE
+& $VenvPython $App @setupArgs
+$setupCode = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
-Remove-Item -Force -ErrorAction SilentlyContinue $wav
-$checkOk = $checkCode -eq 0
-if ($checkOk) {
-    $timing = [regex]::Match($checkOutput, '\(([0-9.]+ s)\)').Groups[1].Value
-    Write-Note "OK: the server answered ($timing)"
-} elseif ($checkOutput -match 'HTTP Error 401' -and (Test-Path $KeyFile)) {
-    Write-Warn 'the server refused the API key (401). Run this again with the right key.'
-} elseif ($checkOutput -match 'HTTP Error 401') {
-    Write-Warn 'the server needs an API key (401). Run this again; at the key question, ? shows where to find it.'
-} elseif ($checkOutput -match 'Hostname mismatch') {
-    Write-Warn 'the server''s certificate is for another name. Use its full name (with Tailscale, the one ending in .ts.net).'
-} elseif ($checkOutput -match 'CERTIFICATE_VERIFY_FAILED') {
-    Write-Warn 'this PC does not trust the server''s certificate. With an IP address, the proxy uses its own certificate: install its root certificate (docs/security.md, "Pick the address").'
-} else {
-    Write-Warn 'could not reach the server. Is it running, and is Tailscale (or your VPN) connected?'
-    Write-Note (($checkOutput -split "`n") | Where-Object { $_ } | Select-Object -Last 1)
-}
+if ($setupCode -ge 2) { throw 'Setup stopped (see above). Run this again when ready.' }
+$checkOk = $setupCode -eq 0
 
-# 6. Start at login
+# 4. Start at login
 if (-not $NoAutostart) {
     $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Whisper dictation.lnk'
     $shell = New-Object -ComObject WScript.Shell
@@ -299,7 +119,7 @@ if (-not $NoAutostart) {
     Write-Step 'Starts at every login (Startup folder: "Whisper dictation")'
 }
 
-# 7. Start it (stops a running copy first)
+# 5. Start it (stops a running copy first)
 if (-not $NoStart) {
     $running = @(Get-DictateProcesses)
     if ($running.Count -gt 0) {
@@ -318,5 +138,7 @@ if (-not $NoStart) {
 
 Write-Host ''
 Write-Note "Settings: $(Join-Path $Config 'dictate.json') (README, Settings). Update: git pull, then run this again."
+Write-Note "New address or key: & `"$VenvPython`" `"$App`" setup"
+Write-Note "Test the server:    & `"$VenvPython`" `"$App`" check"
 Write-Note "Remove: delete the Startup shortcut and $Venv; the address and key are in $Config."
 if (-not $checkOk) { exit 1 }

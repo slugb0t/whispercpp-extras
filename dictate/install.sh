@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sets up the dictation app on Linux or macOS: missing system packages (Linux, asks first), a
-# Python environment next to this script, the server address and API key, start at login, then
-# starts it. Run it again to update after a `git pull`; it keeps your saved address and key
-# unless you give new ones.
+# Python environment next to this script, the server address and API key (asked by "dictate.py
+# setup", which also checks the server), start at login, then starts it. Run it again to update
+# after a `git pull`; it keeps your saved address and key unless you give new ones. Later,
+# "dictate.py setup" changes them and "dictate.py check" tests the server.
 #
 #   bash dictate/install.sh
 #
@@ -23,7 +24,6 @@ APP="$HERE/dictate.py"
 VENV="$HERE/.venv"
 PYTHON="$VENV/bin/python"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/whisper"
-TRANSCRIPTION_PATH=/v1/audio/transcriptions
 LABEL=whispercpp-extras.dictate
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"   # macOS
 OS=$(uname -s)
@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
     --yes|-y) YES=1; shift ;;
     --no-autostart) AUTOSTART=0; shift ;;
     --no-start) START=0; shift ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -50,102 +50,6 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 # Questions go to the terminal, so they work even when the output is piped or logged
 can_ask() { { : < /dev/tty; } 2>/dev/null; }
 ask() { local reply=""; printf '%s' "$1" > /dev/tty; IFS= read -r reply < /dev/tty || true; printf '%s' "$reply"; }
-
-first_line() {
-  if [ -f "$1" ]; then head -n 1 "$1" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; fi
-}
-
-address_help() {
-  cat > /dev/tty <<'HELP'
-    Where to find the server address:
-      - The server runs on this computer: localhost
-      - Through Tailscale (the HTTPS proxy): the server's machine name, from the Machines page
-        of the Tailscale admin console or "tailscale status". The short name is enough.
-      - On a home network without the proxy: its IP and port, like 192.168.1.20:8080
-        (on the server: "hostname -I" on Linux, "ipconfig" on Windows)
-      - A computer that is already set up has it in ~/.config/whisper/url
-        (Windows: %USERPROFILE%\.config\whisper\url)
-      With a port it uses http://, without one https://. Type http:// or https:// to choose.
-HELP
-}
-
-key_help() {
-  cat > /dev/tty <<'HELP'
-    Where to find the API key:
-      - Only a server behind the HTTPS proxy has one. Without the proxy (http://), press Enter.
-      - A computer that is already set up has it in ~/.config/whisper/api_key
-        (Windows: %USERPROFILE%\.config\whisper\api_key)
-      - On the server: WHISPER_API_KEY in server/docker/.env (Docker setup) or in
-        /etc/caddy/whisper.env (Linux service). Ask whoever runs it.
-      - No key yet: it is made on the server when the proxy is set up, with
-        "openssl rand -hex 32" (docs/security.md). Every device uses that same key.
-HELP
-}
-
-# A short machine name ("myserver") -> its full Tailscale name, which the certificate is for
-tailscale_name() {
-  local ts
-  if command -v tailscale >/dev/null 2>&1; then ts=tailscale
-  elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then ts=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-  else return 1; fi
-  "$ts" status --json 2>/dev/null | "$PYTHON" -c '
-import json, sys
-name = sys.argv[1].lower()
-try:
-    s = json.load(sys.stdin)
-except ValueError:
-    sys.exit(1)
-for m in [s.get("Self") or {}] + list((s.get("Peer") or {}).values()):
-    dns = (m.get("DNSName") or "").rstrip(".")
-    if dns and name in (dns.split(".")[0].lower(), (m.get("HostName") or "").lower()):
-        print(dns)
-        sys.exit(0)
-sys.exit(1)
-' "$1"
-}
-
-local_server() {
-  "$PYTHON" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=1)" 2>/dev/null
-}
-
-# "name.ts.net" or a short Tailscale name -> https://name.ts.net/v1/audio/transcriptions;
-# "192.168.1.20:8080" -> http://...; "localhost" -> http://localhost:8080/...
-server_url() {
-  local u rest hostport host full
-  u=$(printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-  case "$u" in
-    *://*) ;;
-    *) hostport=${u%%/*}; host=${hostport%%:*}
-       case "$host" in
-         localhost|127.0.0.1)
-           case "$hostport" in *:[0-9]*) ;; *) u="$host:8080${u#"$hostport"}" ;; esac
-           u="http://$u" ;;
-         *)
-           case "$host" in
-             *.*) ;;
-             *) if full=$(tailscale_name "$host"); then
-                  note "Tailscale machine $host is $full" >&2
-                  u="$full${u#"$host"}"
-                fi ;;
-           esac
-           case "$hostport" in *:[0-9]*) u="http://$u" ;; *) u="https://$u" ;; esac ;;
-       esac ;;
-  esac
-  rest=${u#*://}
-  case "$rest" in
-    */?*) ;;
-    *) u="${u%/}$TRANSCRIPTION_PATH" ;;
-  esac
-  printf '%s\n' "$u"
-}
-
-plain_http_is_local() {
-  case "$1" in
-    http://localhost|http://localhost[:/]*|http://127.0.0.1|http://127.0.0.1[:/]*|http://\[::1\]*) return 0 ;;
-    http://*) return 1 ;;
-    *) return 0 ;;
-  esac
-}
 
 # The app itself ("python .../dictate.py"), not commands like "dictate.py stop"
 running_pids() {
@@ -194,11 +98,6 @@ linux_packages() {
 }
 
 [ -f "$APP" ] || die "dictate.py not found next to this script ($HERE)"
-for name in WHISPER_URL WHISPER_API_KEY; do
-  if [ -n "$(printenv "$name" || true)" ]; then
-    warn "$name is set in your environment; the app uses it instead of the saved setting"
-  fi
-done
 
 # 1. System packages and Python
 case "$OS" in
@@ -240,97 +139,21 @@ if [ "$OS" = Linux ] && ! "$PYTHON" -c 'import gi; gi.require_version("Gtk", "3.
   warn "the GTK bindings (python3-gi) are missing: the on-screen pill and tray icon will not work"
 fi
 
-# 3. Server address
-mkdir -p "$CONFIG"
-saved=$(first_line "$CONFIG/url")
-if [ -z "$URL" ]; then
-  default=$saved
-  if can_ask; then
-    prompt="Server address (? for help)"
-    if [ -n "$saved" ]; then
-      prompt="$prompt [Enter keeps $saved]"
-    else
-      address_help
-      if local_server; then
-        default="http://127.0.0.1:8080$TRANSCRIPTION_PATH"
-        prompt="$prompt [Enter uses the server found on this computer]"
-      fi
-    fi
-    while :; do
-      URL=$(ask "$prompt: " | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-      if [ "$URL" = "?" ]; then address_help; continue; fi
-      if [ -z "$URL" ]; then URL=$default; fi
-      if [ -n "$URL" ]; then break; fi
-      warn "an address is needed. Type ? for where to find it, or Ctrl+C to stop."
-    done
-  fi
-  if [ -z "$URL" ]; then URL=$saved; fi
-fi
-[ -n "$URL" ] || die "a server address is needed (--url ADDRESS; --help says where to find it)"
-URL=$(server_url "$URL")
-printf '%s\n' "$URL" > "$CONFIG/url"
-step "Server: $URL"
-
-# 4. API key: never shown, readable only by you
-if [ $NO_KEY = 1 ]; then
-  if [ -f "$CONFIG/api_key" ]; then rm -f "$CONFIG/api_key"; step "Removed the saved API key"; else step "No API key"; fi
-else
-  key=""
-  if [ -n "$KEY_FILE" ]; then
-    [ -f "$KEY_FILE" ] || die "API key file not found: $KEY_FILE"
-    key=$(head -n 1 "$KEY_FILE" | tr -d '\r[:space:]')
-  elif can_ask; then
-    if [ -f "$CONFIG/api_key" ]; then hint="Enter keeps the saved key"; else hint="Enter if the server has none"; fi
-    case "$URL" in https://*) [ -f "$CONFIG/api_key" ] || key_help ;; esac
-    while :; do
-      IFS= read -r -s -p "API key ($hint; ? for help; typing is hidden): " key < /dev/tty || key=""
-      printf '\n' > /dev/tty
-      key=$(printf '%s' "$key" | tr -d '[:space:]')
-      if [ "$key" != "?" ]; then break; fi
-      key_help
-    done
-  fi
-  if [ -n "$key" ]; then
-    (umask 077; printf '%s\n' "$key" > "$CONFIG/api_key")
-    chmod 600 "$CONFIG/api_key"
-    step "API key saved to $CONFIG/api_key (${#key} characters, only you can read it)"
-  elif [ -f "$CONFIG/api_key" ]; then
-    step "Keeping the saved API key ($CONFIG/api_key)"
-  else
-    step "No API key"
-  fi
-  key=""
-fi
-if [ -f "$CONFIG/api_key" ] && ! plain_http_is_local "$URL"; then
-  warn "the API key would travel unencrypted over http://: use the proxy's https:// address"
-fi
-
-# 5. Check: send half a second of silence with the app's own settings and request code, without
-# starting the app (which on Linux needs a desktop; this works over SSH too)
-CHECK="import sys, time; sys.path.insert(0, sys.argv[1]); import dictate as d; cfg = d.load_settings(type('P', (), {'default_hotkey': '', 'default_slow_apps': {}})()); t = time.monotonic(); text = d.clean(d.transcribe(cfg, open(sys.argv[2], 'rb').read())); print(repr(text), '(%.2f s)' % (time.monotonic() - t))"
-step "Checking the server"
-wav=$(mktemp "${TMPDIR:-/tmp}/whisper-install-check.XXXXXX")
-"$PYTHON" -c "import sys, wave; w = wave.open(sys.argv[1], 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(16000)); w.close()" "$wav"
+# 3. Server address and API key, then a test request. "dictate.py setup" asks (? there shows
+# where to find them), saves them where the app and transcribe read them, and checks the server.
+# Exit status: 0 the server answered, 1 the check failed (settings saved), 2 stopped.
+set -- setup
+if [ -n "$URL" ]; then set -- "$@" --url "$URL"; fi
+if [ $NO_KEY = 1 ]; then set -- "$@" --no-api-key
+elif [ -n "$KEY_FILE" ]; then set -- "$@" --api-key-file "$KEY_FILE"; fi
+setup_code=0
+if can_ask; then "$PYTHON" "$APP" "$@" < /dev/tty || setup_code=$?
+else "$PYTHON" "$APP" "$@" < /dev/null || setup_code=$?; fi
+[ $setup_code -lt 2 ] || die "setup stopped (see above). Run this again when ready."
 check_ok=0
-if out=$("$PYTHON" -c "$CHECK" "$HERE" "$wav" 2>&1); then
-  check_ok=1
-  note "OK: the server answered ($(printf '%s\n' "$out" | sed -n 's/.*(\([0-9.]* s\)).*/\1/p' | tail -n 1))"
-else
-  case "$out" in
-    *"HTTP Error 401"*)
-      if [ -f "$CONFIG/api_key" ]; then warn "the server refused the API key (401). Run this again with the right key."
-      else warn "the server needs an API key (401). Run this again; at the key question, ? shows where to find it."; fi ;;
-    *"Hostname mismatch"*) warn "the server's certificate is for another name. Use its full name (with Tailscale, the one ending in .ts.net)." ;;
-    *CERTIFICATE_VERIFY_FAILED*)
-      warn "this computer does not trust the server's certificate. With an IP address, the proxy uses its own certificate: install its root certificate (docs/security.md, \"Pick the address\")."
-      if [ "$OS" = Darwin ]; then note "Python from python.org also needs its certificates once: open /Applications/Python 3.x/Install Certificates.command"; fi ;;
-    *) warn "could not reach the server. Is it running, and is Tailscale (or your VPN) connected?"
-       note "$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -n 1)" ;;
-  esac
-fi
-rm -f "$wav"
+if [ $setup_code = 0 ]; then check_ok=1; fi
 
-# 6. Start at login
+# 4. Start at login
 if [ $AUTOSTART = 1 ]; then
   if [ "$OS" = Linux ]; then
     autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
@@ -366,7 +189,7 @@ EOF
   fi
 fi
 
-# 7. Start it (stops a running copy first: only one can run per user)
+# 5. Start it (stops a running copy first: only one can run per user)
 if [ $START = 1 ]; then
   if [ "$OS" = Darwin ]; then launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; fi
   pids=$(running_pids)
@@ -396,7 +219,7 @@ if [ $START = 1 ]; then
   fi
 fi
 
-# 8. How to use it
+# 6. How to use it
 echo
 if [ "$OS" = Darwin ]; then
   note "Hold Right Option, talk, let go. macOS asks to allow Python the Microphone, Accessibility (to type)"
@@ -410,6 +233,8 @@ else
   note "Hold Right Ctrl, talk, let go. For words while you talk, pick a key that is not Ctrl (README, Linux)."
 fi
 note "Settings: $CONFIG/dictate.json (README, Settings). Update: git pull, then run this again."
+note "New address or key: \"$PYTHON\" \"$APP\" setup"
+note "Test the server:    \"$PYTHON\" \"$APP\" check"
 if [ "$OS" = Darwin ]; then note "Remove: launchctl bootout gui/$(id -u)/$LABEL, delete $PLIST and $VENV"
 else note "Remove: delete ${XDG_CONFIG_HOME:-$HOME/.config}/autostart/whisper-dictate.desktop and $VENV"; fi
 [ $check_ok = 1 ] || exit 1
