@@ -49,6 +49,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        key = os.environ.get("MOCK_API_KEY")
+        if key and self.headers.get("Authorization", "") != f"Bearer {key}":
+            self._send(401, "unauthorized")
+            return
         self._send(200, json.dumps({"status": "ok"}), "application/json")
 
     def do_POST(self):
