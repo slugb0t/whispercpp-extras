@@ -111,8 +111,9 @@ To offer more than one, separate them with a comma and a space (`WHISPER_DOMAIN=
 3. Let Caddy ask Tailscale for the certificate:
    - Docker, Linux only: uncomment `COMPOSE_FILE=compose.yaml:compose.tailscale.yaml` in `.env`, which hands the proxy the Tailscale socket. Docker Desktop runs containers in a virtual machine that cannot reach Tailscale: use the IP address there.
    - Linux service: add `TS_PERMIT_CERT_UID=caddy` to `/etc/default/tailscaled`, then `systemctl restart tailscaled caddy`.
+4. If your tailnet's access policy limits traffic, allow your devices to reach this machine on TCP port 443.
 
-Certificates are public record, so the name shows up in certificate transparency logs; that tells the world the name exists, not how to reach it. Only devices in your tailnet can connect. The first request after a start can take a few seconds while Caddy gets the certificate.
+Certificates are public record, so the name shows up in certificate transparency logs; that tells the world the name exists, not how to reach it. Only devices in your tailnet can connect. The very first request can take up to a minute while Tailscale gets the certificate from Let's Encrypt; after that it is reused and renewed when needed.
 
 **IP address**: install Caddy's root certificate on each device (Docker: `docker compose exec proxy cat /data/caddy/pki/authorities/local/root.crt`; Linux service: `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`).
 
