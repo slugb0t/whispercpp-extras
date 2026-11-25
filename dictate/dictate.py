@@ -20,9 +20,12 @@ Settings   : ~/.config/whisper/dictate.json (all optional), for example
               "beeps": true, "sound_volume": 0.5, "overlay": true, "live": true,
               "live_skip": ["winword.exe"], "slow_apps": {"notepad.exe": 25}}
 
+Set up     : python dictate.py setup         (asks for the server address and key, then checks it;
+                                             see dictate_setup.py)
 Run        : python dictate.py               (tray icon; its menu has Quit)
 Control    : python dictate.py toggle        (also start, stop, cancel; for desktop shortcuts)
-Checks     : python dictate.py --list-mics
+Checks     : python dictate.py check         (is the server reachable, with the right key?)
+             python dictate.py --list-mics
              python dictate.py --test some.wav
              python dictate.py --demo        (shows the on-screen pill's states once)
 """
@@ -643,6 +646,10 @@ def demo(cfg: dict, p):
 
 
 def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("setup", "check"):     # before Platform(): these work without a desktop
+        import dictate_setup
+        raise SystemExit(dictate_setup.main(args, sys.modules[__name__]))
     p = platform_module.Platform()
     p.setup()
     p.app_dir.mkdir(parents=True, exist_ok=True)
@@ -650,7 +657,6 @@ def main():
                         handlers=[logging.handlers.RotatingFileHandler(p.app_dir / "dictate.log", maxBytes=1_000_000,
                                                                        backupCount=1, encoding="utf-8")]
                         + ([logging.StreamHandler()] if sys.stderr else []))
-    args = sys.argv[1:]
 
     if args and args[0] in COMMANDS:
         print(send_command(p, args[0]))
