@@ -57,11 +57,18 @@ export WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=sway
 SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
 export SWAYSOCK
 swaymsg -t get_outputs | grep -q HEADLESS || swaymsg create_output > /dev/null
+# A desktop always has a keyboard; headless Sway has none. Without one, every wtype call adds a
+# keyboard and takes it away again, and the test window, attaching to each new keyboard, can
+# miss its first key press (slow CI runners lost the final space). A wtype that only waits keeps
+# one keyboard on the seat, as on a real desktop.
+wtype -s 86400000 &
+KEYBOARD=$!
+wait_for 10 sh -c 'swaymsg -t get_inputs | grep -q "\"type\": \"keyboard\""'
 GDK_BACKEND=wayland $PY tests/linux/target_app.py "$TARGET_FILE" &
 TARGET=$!
 wait_for 10 sh -c 'swaymsg -t get_tree | grep -q lt-target'
 run_case "Wayland (Sway): dictate.py toggle, typed by wtype" command
-kill $TARGET; pkill sway
+kill $TARGET $KEYBOARD; pkill sway
 
 echo
 if [ ${#failed[@]} -eq 0 ]; then echo "ALL PASSED"; else printf 'FAILED: %s\n' "${failed[@]}"; exit 1; fi
