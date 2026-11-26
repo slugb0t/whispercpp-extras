@@ -151,7 +151,7 @@ def test_a_dropped_upload_asks_the_health_check(make, monkeypatch, api_key, says
 def test_a_key_saved_while_running_is_used(make, monkeypatch, tmp_path):
     """A key saved by "dictate.py setup" while the app runs: the next dictation sends it, no restart."""
     monkeypatch.setenv("MOCK_API_KEY", KEY)
-    d, p, seconds = make(pcm=SHORT, live=False)
+    d, p, seconds = make(live=False)          # the full sample: the typed text depends on its length
     d.overlay = Pill()
     dictate_for(d, seconds)
     assert d.overlay.messages == ["API key needed"]
