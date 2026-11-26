@@ -122,6 +122,31 @@ def test_setup_keeps_saved_values(config_dir, server, capsys):
     assert (config_dir / "api_key").read_text() == KEY + "\n"
 
 
+def test_keep_saved_asks_nothing_on_a_rerun(config_dir, server, monkeypatch, capsys):
+    """What the installers pass: a re-run (an update) only checks the server."""
+    monkeypatch.setenv("MOCK_API_KEY", KEY)
+    save(config_dir, server, KEY)
+    def no_questions(prompt=""):
+        raise AssertionError(f"asked: {prompt}")
+    assert run_setup(["--keep-saved"], interactive=True, ask=no_questions, ask_secret=no_questions) == 0
+    out = capsys.readouterr().out
+    assert "Keeping the saved address and key" in out and "OK: the server answered" in out
+    assert (config_dir / "url").read_text() == server + "\n"
+    assert (config_dir / "api_key").read_text() == KEY + "\n"
+
+
+def test_keep_saved_still_asks_on_a_first_install(config_dir, server):
+    assert run_setup(["--keep-saved"], interactive=True, ask=answers(server), ask_secret=answers("")) == 0
+    assert (config_dir / "url").read_text() == server + "\n"
+
+
+def test_keep_saved_gives_way_to_a_new_address(config_dir, server, capsys):
+    save(config_dir, "http://127.0.0.1:9/v1/audio/transcriptions")
+    assert run_setup(["--keep-saved", "--url", server]) == 0
+    assert (config_dir / "url").read_text() == server + "\n"
+    assert "Keeping the saved address" not in capsys.readouterr().out
+
+
 def test_setup_finds_a_local_server(config_dir, monkeypatch):
     monkeypatch.setattr(ds, "check", lambda d: 0)
     asked = []
