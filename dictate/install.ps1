@@ -1,9 +1,9 @@
 <#
 Sets up the dictation app on this Windows PC: a Python environment next to this script, the
 server address and API key (asked by "dictate.py setup", which also checks the server), a Startup
-shortcut, then starts it. Run it again to update after a `git pull`; it keeps your saved address
-and key unless you give new ones. Later, "dictate.py setup" changes them and "dictate.py check"
-tests the server, without running this again.
+shortcut, then starts it. Only a first install asks for the address and key; a re-run (update.ps1
+runs one after pulling) keeps them and only checks the server. Later, "dictate.py setup" changes
+them and "dictate.py check" tests the server, without running this again.
 
   powershell -ExecutionPolicy Bypass -File dictate\install.ps1
 
@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Installing the Python packages failed (see abo
 # 3. Server address and API key, then a test request. "dictate.py setup" asks (? there shows
 # where to find them), saves them where the app and transcribe read them, and checks the server.
 # Exit status: 0 the server answered, 1 the check failed (settings saved), 2 stopped.
-$setupArgs = @('setup')
+$setupArgs = @('setup', '--keep-saved')          # a re-run asks nothing
 if ($Url) { $setupArgs += @('--url', $Url) }
 if ($NoApiKey) {
     $setupArgs += '--no-api-key'
@@ -137,7 +137,7 @@ if (-not $NoStart) {
 }
 
 Write-Host ''
-Write-Note "Settings: $(Join-Path $Config 'dictate.json') (README, Settings). Update: git pull, then run this again."
+Write-Note "Settings: $(Join-Path $Config 'dictate.json') (README, Settings). Update: $(Join-Path $Here 'update.ps1')"
 Write-Note "New address or key: & `"$VenvPython`" `"$App`" setup"
 Write-Note "Test the server:    & `"$VenvPython`" `"$App`" check"
 Write-Note "Remove: delete the Startup shortcut and $Venv; the address and key are in $Config."

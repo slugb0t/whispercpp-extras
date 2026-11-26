@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Sets up the dictation app on Linux or macOS: missing system packages (Linux, asks first), a
 # Python environment next to this script, the server address and API key (asked by "dictate.py
-# setup", which also checks the server), start at login, then starts it. Run it again to update
-# after a `git pull`; it keeps your saved address and key unless you give new ones. Later,
-# "dictate.py setup" changes them and "dictate.py check" tests the server.
+# setup", which also checks the server), start at login, then starts it. Only a first install
+# asks for the address and key; a re-run (update.sh runs one after pulling) keeps them and only
+# checks the server. Later, "dictate.py setup" changes them and "dictate.py check" tests it.
 #
 #   bash dictate/install.sh
 #
@@ -142,7 +142,7 @@ fi
 # 3. Server address and API key, then a test request. "dictate.py setup" asks (? there shows
 # where to find them), saves them where the app and transcribe read them, and checks the server.
 # Exit status: 0 the server answered, 1 the check failed (settings saved), 2 stopped.
-set -- setup
+set -- setup --keep-saved                   # a re-run asks nothing
 if [ -n "$URL" ]; then set -- "$@" --url "$URL"; fi
 if [ $NO_KEY = 1 ]; then set -- "$@" --no-api-key
 elif [ -n "$KEY_FILE" ]; then set -- "$@" --api-key-file "$KEY_FILE"; fi
@@ -232,7 +232,7 @@ elif [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; the
 else
   note "Hold Right Ctrl, talk, let go. For words while you talk, pick a key that is not Ctrl (README, Linux)."
 fi
-note "Settings: $CONFIG/dictate.json (README, Settings). Update: git pull, then run this again."
+note "Settings: $CONFIG/dictate.json (README, Settings). Update: bash $HERE/update.sh"
 note "New address or key: \"$PYTHON\" \"$APP\" setup"
 note "Test the server:    \"$PYTHON\" \"$APP\" check"
 if [ "$OS" = Darwin ]; then note "Remove: launchctl bootout gui/$(id -u)/$LABEL, delete $PLIST and $VENV"

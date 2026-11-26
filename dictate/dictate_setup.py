@@ -3,9 +3,11 @@ The "setup" and "check" commands. Both work without a desktop (over SSH too); th
 them, and they are there for later: a new address, a new key, or "is it working?". The app uses
 the same explanations when a dictation fails (diagnose()).
 
-  python dictate.py setup [--url ADDRESS] [--api-key-file FILE | --no-api-key]
+  python dictate.py setup [--url ADDRESS] [--api-key-file FILE | --no-api-key] [--keep-saved]
       Asks for the server address and API key (type ? at either question for where to find
       them), saves them where the app and `transcribe` read them, then runs the check.
+      --keep-saved: with an address already saved and no new one given, asks nothing and only
+      runs the check (the installers use it, so only a first install asks).
   python dictate.py check
       Shows the address and whether a key is saved (never the key), sends half a second of
       silence the way the app does, and explains what went wrong if it fails.
@@ -339,6 +341,8 @@ def setup(argv: list[str], d, ask: Callable[[str], str] = input,
     key_args = ap.add_mutually_exclusive_group()
     key_args.add_argument("--api-key-file", metavar="FILE", help="read the API key from this file")
     key_args.add_argument("--no-api-key", action="store_true", help="the server needs no key: remove a saved one")
+    ap.add_argument("--keep-saved", action="store_true",
+                    help="with an address already saved and no new one given, ask nothing and only check")
     a = ap.parse_args(argv)
     if interactive is None:
         interactive = sys.stdin is not None and sys.stdin.isatty()
@@ -346,6 +350,9 @@ def setup(argv: list[str], d, ask: Callable[[str], str] = input,
 
     # The address
     saved = d.first_line(url_file)
+    if a.keep_saved and saved and not (a.url or a.api_key_file or a.no_api_key):
+        step("Keeping the saved address and key. To change them: python dictate.py setup")
+        return check(d)
     address = a.url
     if not address:
         if interactive:
