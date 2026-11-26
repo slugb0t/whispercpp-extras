@@ -6,7 +6,7 @@ This repo does not contain or patch whisper.cpp. Every server setup builds an of
 
 | Part | How you hear about updates |
 |---|---|
-| whisper.cpp releases | The **whisper.cpp release watch** workflow (weekly) opens an issue here when a release newer than `WHISPER_CPP_VERSION` is out. On a systemd server, `whisper-update-check` compares the installed build with the latest release |
+| whisper.cpp releases | The **whisper.cpp release watch** workflow (daily) opens an issue here once a release newer than `WHISPER_CPP_VERSION` is 14 days old (`WAIT_DAYS` in the workflow), so others find its early bugs first. On a systemd server, `whisper-update-check` compares the installed build with the latest release |
 | Python packages of the dictation app | Dependabot pull requests for `dictate/requirements.txt` and `tests/requirements.txt` (weekly); the tests run on each |
 | GitHub Actions used by workflows | Dependabot pull requests (weekly) |
 | Models | Rarely change. A new model means new URLs and SHA-256 sums in `whisper-model-fetch` |
