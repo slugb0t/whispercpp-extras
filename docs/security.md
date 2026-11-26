@@ -157,6 +157,7 @@ If only the dictation app uses the server (it always sends WAV), you can drop `-
 - whisper.cpp is built from its official release tags, unchanged. This repo is not a fork and carries no patches.
 - The models are downloaded from Hugging Face and checked against pinned SHA-256 sums.
 - The prebuilt Windows zips: compare their SHA-256 with the value on the release page before unzipping ([server setup](server-setup.md#windows-prebuilt-zip)).
+- The app never updates itself. `dictate/update.sh` and `update.ps1` run only when you start them, show the new commits and ask before installing, and only fast-forward from the clone's own remote, so they never overwrite changes of your own.
 - Python packages are pinned to exact versions in `dictate/requirements.txt`; Dependabot proposes updates, and the tests run on each one.
 - GitHub Actions run with read-only permissions, except the release watch, which may open issues. Third-party actions are pinned to full commit hashes, which Dependabot keeps current.
 

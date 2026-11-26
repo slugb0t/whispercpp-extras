@@ -110,7 +110,7 @@ Details, and the plain-HTTP alternative for a network where you trust every devi
 
 Python 3.11 or newer.
 
-**The installer** does everything below in one go: the Python environment (and on Linux the system packages, after asking), the server address and key (asked; the key is typed hidden and saved readable only by you, in the files `transcribe` reads too), start at login, a test request to the server, and it starts the app. Run it again to update or to change the address or key. Not sure of the address or key? Type `?` at either question to see where to find them. A Tailscale machine's short name is enough; it becomes the full `.ts.net` name, and a server running on the same computer is found by itself. The questions and the test request are the app's own `setup` command, so a new address or key later needs only that, and `check` tests the server any time (both work over SSH too):
+**The installer** does everything below in one go: the Python environment (and on Linux the system packages, after asking), the server address and key (asked; the key is typed hidden and saved readable only by you, in the files `transcribe` reads too), start at login, a test request to the server, and it starts the app. Only a first install asks; later, `dictate/update.sh` (Windows: `dictate\update.ps1`) updates it: it shows what is new, asks, then pulls and runs the installer again. Not sure of the address or key? Type `?` at either question to see where to find them. A Tailscale machine's short name is enough; it becomes the full `.ts.net` name, and a server running on the same computer is found by itself. The questions and the test request are the app's own `setup` command, so a new address or key later needs only that, and `check` tests the server any time (both work over SSH too):
 
 ```bash
 dictate/.venv/bin/python dictate/dictate.py setup     # Windows: dictate\.venv\Scripts\python dictate\dictate.py setup
@@ -280,7 +280,7 @@ Short version ([details](docs/security.md)):
 | What | How |
 |---|---|
 | whisper.cpp | Not maintained here. A daily workflow opens an issue once a release newer than `WHISPER_CPP_VERSION` is two weeks old; [docs/updating.md](docs/updating.md) has the steps per setup |
-| The app | `git pull`, then `pip install -r requirements.txt` in the venv, then restart it |
+| The app | `bash dictate/update.sh` (Windows PowerShell: `dictate\update.ps1`): shows the new commits, asks, then pulls, updates the Python packages and restarts the app. Nothing updates by itself |
 | Python packages | Dependabot pull requests (weekly), tested by CI before merging |
 | Uninstall | Delete the folder and `~/.config/whisper`; the app's own folder holds its log and sounds: `%LOCALAPPDATA%\whisper-dictate`, `~/.local/state/whisper-dictate` or `~/Library/Application Support/whisper-dictate`. Server: `docker compose down -v`, or disable the service and delete `/opt/whisper.cpp` and `/var/lib/whisper` |
 
@@ -323,6 +323,7 @@ Short version ([details](docs/security.md)):
 | `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
 | `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
 | `dictate/install.ps1`, `dictate/install.sh` | Installers for the dictation app (Windows; Linux and macOS) |
+| `dictate/update.ps1`, `dictate/update.sh` | Update the app: show what is new, ask, pull, run the installer again |
 | `dictate/dictate_setup.py` | The `setup` and `check` commands: address and key questions, the key file, the server test |
 | `cli/transcribe` | Command-line client for files |
 | `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |

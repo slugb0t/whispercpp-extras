@@ -53,11 +53,16 @@ After a driver update on the host, `CUDA_VER` in `/etc/default/whisper-build` mu
 ## Updating the dictation app
 
 ```bash
-cd whispercpp-extras && git pull
-bash dictate/install.sh                                     # Windows: powershell -ExecutionPolicy Bypass -File dictate\install.ps1
+bash whispercpp-extras/dictate/update.sh       # Linux, macOS, Git Bash on Windows
 ```
 
-The installer keeps the saved address and key (press Enter at both questions), updates the Python packages and restarts the app. Without it: `cd dictate && .venv/bin/pip install -r requirements.txt` (Windows: `.venv\Scripts\pip`), then quit the app from the tray icon and start it again.
+```powershell
+powershell -ExecutionPolicy Bypass -File whispercpp-extras\dictate\update.ps1     # Windows PowerShell
+```
+
+It shows the commits that are new since your copy and asks first. Then it fast-forwards the clone and runs the installer again, which asks nothing this time: it keeps the saved address and key, updates the Python packages and restarts the app. It never overwrites changes of your own; git stops and says why. Nothing updates by itself: you decide when, after seeing what changed.
+
+By hand: `git pull`, then run the installer again. Without the installer: `cd dictate && .venv/bin/pip install -r requirements.txt` (Windows: `.venv\Scripts\pip`), then quit the app from the tray icon and start it again.
 
 ## After testing a new release
 
