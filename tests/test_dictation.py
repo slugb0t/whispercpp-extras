@@ -12,9 +12,24 @@ import fakes
 import mock_whisper
 from fakes import FakeKeys, FakePlatform
 
+KEY = "goodkey-0123456789abcdef0123456789"
+SHORT = fakes.speech_like(seconds=1.5, talking=1.2)
+
+
+class Pill(dictate.NoOverlay):
+    """Keeps the messages the on-screen pill would show."""
+    def __init__(self):
+        self.messages = []
+
+    def message(self, text, *a, **k):
+        self.messages.append(text)
+
 
 @pytest.fixture
 def make(tmp_path, server, monkeypatch):
+    monkeypatch.setattr(dictate, "CONFIG_DIR", tmp_path / "whisper")   # never this computer's settings
+    for name in ("WHISPER_URL", "WHISPER_API_KEY", "MOCK_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dictate, "LIVE_FIRST", 0.5)
     monkeypatch.setattr(dictate, "LIVE_EVERY", 0.5)
 
@@ -104,8 +119,47 @@ def test_cancel_types_nothing_more(make):
 
 def test_server_down_types_nothing(make, monkeypatch):
     d, p, seconds = make(live=False, url="http://127.0.0.1:9/v1/audio/transcriptions", timeout_seconds=3)
+    d.overlay = Pill()
     dictate_for(d, 1.0)
     assert p.keys.calls == [] and not p.copied
+    assert d.overlay.messages == ["Server not reachable"]
+
+
+@pytest.mark.parametrize("api_key, says", [("wrong-key", "API key refused"), ("", "API key needed")])
+def test_key_problems_are_named(make, monkeypatch, api_key, says):
+    monkeypatch.setenv("MOCK_API_KEY", KEY)
+    d, p, seconds = make(pcm=SHORT, live=False, api_key=api_key)
+    d.overlay = Pill()
+    dictate_for(d, seconds)
+    assert d.overlay.messages == [says] and p.keys.calls == []
+
+
+@pytest.mark.parametrize("api_key, says", [("", "API key needed"), (KEY, "Server not reachable")])
+def test_a_dropped_upload_asks_the_health_check(make, monkeypatch, api_key, says):
+    """A proxy may close the connection while an upload without the right key is still arriving, so
+    the 401 never arrives (seen on Windows). The health check, without an upload, tells if it was the key."""
+    def reset(*a, **k):
+        raise ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+    monkeypatch.setattr(dictate, "transcribe", reset)
+    monkeypatch.setenv("MOCK_API_KEY", KEY)
+    d, p, seconds = make(pcm=SHORT, live=False, api_key=api_key)
+    d.overlay = Pill()
+    dictate_for(d, seconds)
+    assert d.overlay.messages == [says]
+
+
+def test_a_key_saved_while_running_is_used(make, monkeypatch, tmp_path):
+    """A key saved by "dictate.py setup" while the app runs: the next dictation sends it, no restart."""
+    monkeypatch.setenv("MOCK_API_KEY", KEY)
+    d, p, seconds = make(pcm=SHORT, live=False)
+    d.overlay = Pill()
+    dictate_for(d, seconds)
+    assert d.overlay.messages == ["API key needed"]
+    (tmp_path / "whisper").mkdir()
+    (tmp_path / "whisper" / "api_key").write_text(KEY + "\n")
+    dictate_for(d, seconds)
+    assert p.keys.text == mock_whisper.transcript(seconds) + " "
+    assert d.overlay.messages == ["API key needed"]
 
 
 def test_toggle_from_a_command(make):
