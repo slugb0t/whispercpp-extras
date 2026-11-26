@@ -288,7 +288,8 @@ Short version ([details](docs/security.md)):
 
 | You see | Try |
 |---|---|
-| Red pill "Server not reachable" | Run `dictate.py check`: it tests the server with your settings and says what is wrong (wrong address, server down, VPN off, missing or wrong key, certificate). By hand: open your URL with `/health` in place of `/audio/transcriptions` (through the proxy: `curl -H "Authorization: Bearer <key>" ...`) |
+| Red pill "API key refused" or "API key needed" | The saved key is wrong or missing. `dictate.py setup` saves the right one, and the app uses it from the next dictation on, without a restart |
+| Red pill "Server not reachable", or another red message | The app's log (`dictate.log`, in the app's folder under Uninstall above) says what went wrong. Run `dictate.py check`: it tests the server with your settings and says what is wrong (wrong address, server down, VPN off, missing or wrong key, certificate). By hand: open your URL with `/health` in place of `/audio/transcriptions` (through the proxy: `curl -H "Authorization: Bearer <key>" ...`) |
 | "Mic is silent: check mute" | The mic is muted or the wrong one is used: `dictate.py --list-mics`, then set `mic` |
 | "Copied: paste with Ctrl+V" | It couldn't type: you switched windows, the window runs as administrator (Windows), or Wayland without `wtype`. Paste it |
 | Words appear only when you let go | Live words are off: no GPU (`"live": false` is the better setting then), a modifier hotkey on X11, GNOME on Wayland, or the app is in `live_skip` |
