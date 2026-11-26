@@ -52,6 +52,7 @@ import uuid
 import wave
 from pathlib import Path
 
+import dictate_setup
 from dictate_overlay import AMBER, BLUE, GREY, RED, Overlay
 from dictate_sounds import Sounds
 from dictate_typing import WindowTyper
@@ -111,15 +112,32 @@ def load_settings(p) -> dict:
     cfg["hotkey"] = cfg["hotkey"] or p.default_hotkey
     if cfg["slow_apps"] is None:
         cfg["slow_apps"] = p.default_slow_apps
-    url = os.environ.get("WHISPER_URL", "").strip() or first_line(CONFIG_DIR / "url")
+    url, cfg["api_key"] = server_settings(cfg.get("api_key", ""))
     if not url:
         raise SystemExit(f"Set WHISPER_URL or put the server URL in {CONFIG_DIR / 'url'}")
     cfg["url"] = url
-    cfg["api_key"] = os.environ.get("WHISPER_API_KEY", "").strip() or first_line(CONFIG_DIR / "api_key") \
-        or cfg.get("api_key", "")
     if cfg["api_key"] and not plain_http_is_local(url):
         log.warning("the API key is sent unencrypted over http://: use the proxy's https:// address")
     return cfg
+
+
+def server_settings(key_fallback: str = "") -> tuple[str, str]:
+    """The server address (empty: none saved) and API key: the environment, else the saved files."""
+    url = os.environ.get("WHISPER_URL", "").strip() or first_line(CONFIG_DIR / "url")
+    key = os.environ.get("WHISPER_API_KEY", "").strip() or first_line(CONFIG_DIR / "api_key") or key_fallback
+    return url, key
+
+
+def saved_server_stamp() -> tuple:
+    """Changes when "dictate.py setup" (or anything else) saves a new address or key."""
+    stamp = []
+    for f in (CONFIG_DIR / "url", CONFIG_DIR / "api_key"):
+        try:
+            st = f.stat()
+            stamp.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append(None)
+    return tuple(stamp)
 
 
 def plain_http_is_local(url: str) -> bool:
@@ -325,6 +343,7 @@ class Dictation:
         self.hotkey = None
         self.control_server = None
         self.told = set()                    # one-time log notes
+        self.saved = saved_server_stamp()    # the address and key files as last read
         display = p.display() if cfg["overlay"] else None
         self.overlay = Overlay(display, p.font_files) if display else NoOverlay()
 
@@ -334,10 +353,23 @@ class Dictation:
             log.info(msg, *args)
 
     # tray state
-    def state(self, name: str):
+    def state(self, name: str, why: str = ""):
         if self.icon:
             self.icon.icon = ICONS[name]
-            self.icon.title = f"Whisper dictation: {name}"
+            self.icon.title = f"Whisper dictation: {why or name}"
+
+    def reread_server(self):
+        """A new address or key saved while the app runs (by "dictate.py setup", say) is used from
+        the next dictation on, without a restart."""
+        stamp = saved_server_stamp()
+        if stamp == self.saved:
+            return
+        self.saved = stamp
+        url, key = server_settings()
+        if url:
+            self.cfg["url"] = url
+        self.cfg["api_key"] = key
+        log.info("the saved server address or API key changed: using it from now on")
 
     def status(self) -> str:
         return "recording" if self.stream else "working" if self.finals else "idle"
@@ -359,6 +391,7 @@ class Dictation:
         with self.lock:
             if self.stream:
                 return
+            self.reread_server()
             self.session += 1
             self.chunks, self.levels, self.started, self.peak_rms = [], [], time.monotonic(), 0.0
             target = self.keys.foreground()
@@ -475,9 +508,11 @@ class Dictation:
             with self.type_lock:
                 typer.closed = True
             log.error("server error: %s", e)
-            self.overlay.message("Server not reachable", RED, 3.0)
+            pill, advice = dictate_setup.diagnose(e, self.cfg)   # names a key problem as such, like check
+            log.error("%s", advice)
+            self.overlay.message(pill, RED, 3.0)
             self.sound("error")
-            self.state("error")
+            self.state("error", pill)
             return
         if text and self.cfg["trailing_space"]:
             text += " "
@@ -648,7 +683,6 @@ def demo(cfg: dict, p):
 def main():
     args = sys.argv[1:]
     if args and args[0] in ("setup", "check"):     # before Platform(): these work without a desktop
-        import dictate_setup
         raise SystemExit(dictate_setup.main(args, sys.modules[__name__]))
     p = platform_module.Platform()
     p.setup()

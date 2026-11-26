@@ -1,6 +1,7 @@
 """
 The "setup" and "check" commands. Both work without a desktop (over SSH too); the installers use
-them, and they are there for later: a new address, a new key, or "is it working?".
+them, and they are there for later: a new address, a new key, or "is it working?". The app uses
+the same explanations when a dictation fails (diagnose()).
 
   python dictate.py setup [--url ADDRESS] [--api-key-file FILE | --no-api-key]
       Asks for the server address and API key (type ? at either question for where to find
@@ -223,41 +224,70 @@ def health_url(url: str) -> str:
     return urllib.parse.urlunsplit((u.scheme, u.netloc, prefix + "/v1/health", "", ""))
 
 
-def probe_health(cfg: dict):
+def probe_health(cfg: dict, timeout: float = CHECK_TIMEOUT):
     """GET the health check with the key. It carries no upload, so a proxy that refuses the key
     answers 401; with an upload it may close the connection while the upload is still arriving,
     and the 401 is lost (seen on Windows)."""
     headers = {"Authorization": f"Bearer {cfg['api_key']}"} if cfg.get("api_key") else {}
     with urllib.request.urlopen(urllib.request.Request(health_url(cfg["url"]), headers=headers),
-                                timeout=CHECK_TIMEOUT):
+                                timeout=timeout):
         pass
 
 
-def explain(e: Exception, cfg: dict):
+# ---------- what went wrong (the check prints it; the app shows it on its pill and logs it) ----------
+NOT_REACHABLE = "Server not reachable"
+NOT_TRUSTED = "Certificate not trusted"
+
+
+def problem(e: Exception, cfg: dict) -> tuple[str, str]:
+    """A failed request -> (a few words for the app's pill, what went wrong and what to do)."""
     if isinstance(e, urllib.error.HTTPError):
-        if e.code == 401 and cfg["api_key"]:
-            warn("the server refused the API key (401). Set the right one: python dictate.py setup")
-        elif e.code == 401:
-            warn("the server needs an API key (401). Run python dictate.py setup; at the key question, "
-                 "? shows where to find it.")
-        elif e.code == 404:
-            warn(f"the server has no {urllib.parse.urlsplit(cfg['url']).path} (404). The address should end "
-                 f"in {TRANSCRIPTION_PATH}.")
-        else:
-            warn(f"the server answered {e.code} {e.reason}")
-        return
+        if e.code == 401 and cfg.get("api_key"):
+            return "API key refused", ("the server refused the API key (401). Set the right one: "
+                                       "python dictate.py setup")
+        if e.code == 401:
+            return "API key needed", ("the server needs an API key (401). Run python dictate.py setup; at the key "
+                                      "question, ? shows where to find it.")
+        if e.code == 404:
+            return "Wrong server address", (f"the server has no {urllib.parse.urlsplit(cfg['url']).path} (404). "
+                                            f"The address should end in {TRANSCRIPTION_PATH}.")
+        return f"Server error {e.code}", f"the server answered {e.code} {e.reason}"
     reason = getattr(e, "reason", e)
     if isinstance(reason, ssl.SSLCertVerificationError) and "mismatch" in str(reason).lower():
-        warn("the server's certificate is for another name. Use its full name (with Tailscale, the one "
-             "ending in .ts.net).")
-    elif isinstance(reason, ssl.SSLCertVerificationError):
-        warn("this computer does not trust the server's certificate. With an IP address, the proxy uses "
-             'its own certificate: install its root certificate (docs/security.md, "Pick the address").')
-        if sys.platform == "darwin":
-            note("Python from python.org also needs its certificates once: open "
-                 "/Applications/Python 3.x/Install Certificates.command")
-    else:
-        warn("could not reach the server. Is it running, and is Tailscale (or your VPN) connected?")
+        return "Wrong certificate name", ("the server's certificate is for another name. Use its full name (with "
+                                          "Tailscale, the one ending in .ts.net).")
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return NOT_TRUSTED, ("this computer does not trust the server's certificate. With an IP address, the proxy "
+                             'uses its own certificate: install its root certificate (docs/security.md, "Pick the '
+                             'address").')
+    return NOT_REACHABLE, "could not reach the server. Is it running, and is Tailscale (or your VPN) connected?"
+
+
+def diagnose(e: Exception, cfg: dict, timeout: float = 5) -> tuple[str, str]:
+    """For the app, after a request failed: problem(), decided the way the check decides. An upload
+    without the right key can look like an unreachable server, because the proxy may close the
+    connection before the 401 arrives; then the health check, which has no upload, is asked."""
+    pill, advice = problem(e, cfg)
+    if pill != NOT_REACHABLE:
+        return pill, advice
+    try:
+        probe_health(cfg, timeout)
+    except urllib.error.HTTPError as h:
+        if h.code == 401:
+            return problem(h, cfg)
+    except (urllib.error.URLError, OSError):
+        pass
+    return pill, advice
+
+
+def explain(e: Exception, cfg: dict):
+    pill, advice = problem(e, cfg)
+    warn(advice)
+    if pill == NOT_TRUSTED and sys.platform == "darwin":
+        note("Python from python.org also needs its certificates once: open "
+             "/Applications/Python 3.x/Install Certificates.command")
+    elif pill == NOT_REACHABLE:
+        reason = getattr(e, "reason", e)
         note(f"{type(reason).__name__}: {reason}")
 
 
