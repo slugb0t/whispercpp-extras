@@ -104,11 +104,34 @@ echo "https://whisper.example.com/v1/audio/transcriptions" > ~/.config/whisper/u
 echo "<the key>" > ~/.config/whisper/api_key && chmod 600 ~/.config/whisper/api_key
 ```
 
-Details, and the plain-HTTP alternative for a network where you trust every device: [security](docs/security.md#the-server-has-no-login).
+Details, and the plain-HTTP alternative for a network where you trust every device: [security](docs/security.md#the-server-has-no-login). The dictation installer (next step) asks for the address and key and writes both files for you; later, `dictate.py setup` does the same on its own.
 
 ### 3. The dictation app
 
 Python 3.11 or newer.
+
+**The installer** does everything below in one go: the Python environment (and on Linux the system packages, after asking), the server address and key (asked; the key is typed hidden and saved readable only by you, in the files `transcribe` reads too), start at login, a test request to the server, and it starts the app. Run it again to update or to change the address or key. Not sure of the address or key? Type `?` at either question to see where to find them. A Tailscale machine's short name is enough; it becomes the full `.ts.net` name, and a server running on the same computer is found by itself. The questions and the test request are the app's own `setup` command, so a new address or key later needs only that, and `check` tests the server any time (both work over SSH too):
+
+```bash
+dictate/.venv/bin/python dictate/dictate.py setup     # Windows: dictate\.venv\Scripts\python dictate\dictate.py setup
+dictate/.venv/bin/python dictate/dictate.py check
+```
+
+```powershell
+# Windows, in PowerShell
+git clone https://github.com/slugb0t/whispercpp-extras
+powershell -ExecutionPolicy Bypass -File whispercpp-extras\dictate\install.ps1
+```
+
+```bash
+# Linux, macOS
+git clone https://github.com/slugb0t/whispercpp-extras
+bash whispercpp-extras/dictate/install.sh
+```
+
+For scripts, give the answers as options (`-Url`, `-ApiKeyFile`, `-NoAutostart`, `-NoStart`; Linux and macOS: `--url`, `--api-key-file`, `--no-autostart`, `--no-start`, `--yes`); the top of each script lists them. On Wayland it prints the desktop shortcut to add. The macOS part is not tested yet.
+
+Or step by step:
 
 <details>
 <summary><b>Windows</b></summary>
@@ -218,6 +241,7 @@ transcribe -h
 - **Don't click inside the text while talking.** Corrections are Backspaces from where the cursor is.
 - **If typing is impossible** (you switched windows, an administrator window on Windows, Wayland without `wtype`), the text goes to the clipboard and the pill says so.
 - **Commands** for scripts and shortcuts: `dictate.py start`, `stop`, `toggle`, `cancel`, `status`.
+- **Setup and checks:** `dictate.py setup` asks for the server address and key and saves them; `dictate.py check` shows the address, whether a key is saved (never the key), and tests the server.
 - **From a phone:** no app can type into other apps there, but a phone can upload a recording to the same endpoint, for example an iOS Shortcut with "Get Contents of URL" (form field `file`, plus `response_format` = `text`).
 
 ### Settings
@@ -264,7 +288,7 @@ Short version ([details](docs/security.md)):
 
 | You see | Try |
 |---|---|
-| Red pill "Server not reachable" | Open your URL with `/health` in place of `/audio/transcriptions` (through the proxy: `curl -H "Authorization: Bearer <key>" ...`). Wrong URL, server down, firewall, or VPN off |
+| Red pill "Server not reachable" | Run `dictate.py check`: it tests the server with your settings and says what is wrong (wrong address, server down, VPN off, missing or wrong key, certificate). By hand: open your URL with `/health` in place of `/audio/transcriptions` (through the proxy: `curl -H "Authorization: Bearer <key>" ...`) |
 | "Mic is silent: check mute" | The mic is muted or the wrong one is used: `dictate.py --list-mics`, then set `mic` |
 | "Copied: paste with Ctrl+V" | It couldn't type: you switched windows, the window runs as administrator (Windows), or Wayland without `wtype`. Paste it |
 | Words appear only when you let go | Live words are off: no GPU (`"live": false` is the better setting then), a modifier hotkey on X11, GNOME on Wayland, or the app is in `live_skip` |
@@ -297,6 +321,8 @@ Short version ([details](docs/security.md)):
 | `dictate/dictate_windows.py`, `dictate_linux.py`, `dictate_macos.py` | Keys, hotkey, pill window and clipboard for each system |
 | `dictate/dictate_typing.py` | Decides what to erase and type as the transcript changes |
 | `dictate/dictate_overlay.py`, `dictate_sounds.py` | The on-screen pill and the chimes |
+| `dictate/install.ps1`, `dictate/install.sh` | Installers for the dictation app (Windows; Linux and macOS) |
+| `dictate/dictate_setup.py` | The `setup` and `check` commands: address and key questions, the key file, the server test |
 | `cli/transcribe` | Command-line client for files |
 | `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |
 | `server/Caddyfile`, `server/caddy/` | The HTTPS and API key proxy, for both setups |

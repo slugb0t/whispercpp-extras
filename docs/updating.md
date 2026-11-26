@@ -54,10 +54,10 @@ After a driver update on the host, `CUDA_VER` in `/etc/default/whisper-build` mu
 
 ```bash
 cd whispercpp-extras && git pull
-cd dictate && .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip install -r requirements.txt
+bash dictate/install.sh                                     # Windows: powershell -ExecutionPolicy Bypass -File dictate\install.ps1
 ```
 
-Then quit it from the tray icon and start it again.
+The installer keeps the saved address and key (press Enter at both questions), updates the Python packages and restarts the app. Without it: `cd dictate && .venv/bin/pip install -r requirements.txt` (Windows: `.venv\Scripts\pip`), then quit the app from the tray icon and start it again.
 
 ## After testing a new release
 

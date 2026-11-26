@@ -72,7 +72,7 @@ Never forward the bare server port from your router to the internet.
 
 What it costs: about 2 ms per request, measured for a 1 MB upload (30 s of audio) on a new connection each time (0.25 ms plain, 1.5 ms over TLS 1.3, plus one extra round trip, under 1 ms on a home network), next to 120 to 400 ms of transcription on a GPU.
 
-The API key is a long random password shared by the proxy and your devices. Anyone with it can use the server, so treat it like a password: one line in a file only you can read, never in a repository. To change it, make a new one and update the proxy and each device.
+The API key is a long random password shared by the proxy and your devices. Anyone with it can use the server, so treat it like a password: one line in a file only you can read, never in a repository. To change it, make a new one and update the proxy and each device (`dictate.py setup` there).
 
 Docker setup:
 
@@ -82,7 +82,7 @@ Docker setup:
 
 Linux service: step 6 of [server setup](server-setup.md#6-share-it-safely-https-and-an-api-key) (Caddy from your distribution, same Caddyfile, same key rules).
 
-On each client, put the key in `~/.config/whisper/api_key` (one line; on Linux and macOS `chmod 600` it), or set `WHISPER_API_KEY`. Change the URL to `https://<address>/v1/audio/transcriptions`. The dictation app and `transcribe` then send the key with every request; `transcribe` passes it to curl on stdin, so it does not show in the process list.
+On each client, run `dictate.py setup` (or the installer), which asks for the address and the key, typed hidden, and saves the key readable only by you. By hand: put the key in `~/.config/whisper/api_key` (one line; on Linux and macOS `chmod 600` it), or set `WHISPER_API_KEY`, and change the URL to `https://<address>/v1/audio/transcriptions`. The dictation app and `transcribe` then send the key with every request; `transcribe` passes it to curl on stdin, so it does not show in the process list.
 
 Test it:
 
