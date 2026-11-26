@@ -1,10 +1,11 @@
 name: whisper.cpp release watch
 
-# Opens an issue when whisper.cpp has a release newer than the one in WHISPER_CPP_VERSION.
-# One issue per release; closing it (tested, or skipped) stops further reminders for it.
+# Opens an issue once a whisper.cpp release newer than the one in WHISPER_CPP_VERSION is WAIT_DAYS
+# old, so early bugs are found (and fixed in a follow-up release) by others first. One issue per
+# release; closing it (tested, or skipped) stops further reminders for it.
 on:
   schedule:
-    - cron: "23 7 * * 1"   # Mondays 07:23 UTC
+    - cron: "23 7 * * *"   # daily 07:23 UTC, so the issue opens within a day of the wait ending
   workflow_dispatch:
 
 permissions:
@@ -17,36 +18,58 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      WAIT_DAYS: 14
     steps:
-      - name: Compare the tested version with the latest release
+      - name: Look for a newer release that is old enough
         run: |
           set -euo pipefail
           tested=$(gh api "repos/$GH_REPO/contents/WHISPER_CPP_VERSION" --jq .content | base64 -d | tr -d '[:space:]')
-          latest=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq .tag_name)
-          published=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq '.published_at[:10]')
-          echo "tested: $tested, latest: $latest ($published)"
-          newest=$(printf '%s\n%s\n' "$tested" "$latest" | sort -V | tail -n1)
-          if [ "$latest" = "$tested" ] || [ "$newest" = "$tested" ]; then
-            echo "Nothing newer."; exit 0
+          now=$(date -u +%s)
+          # Releases newer than the tested one, newest first, as "tag date age-in-days". Only vX.Y.Z
+          # tags count: the numbered builds (b5907) and -pre tags are not releases, and their
+          # pre-release flags are not always set right, so the tag decides.
+          newer=$(gh api "repos/ggml-org/whisper.cpp/releases?per_page=50" \
+                    --jq '.[] | select((.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+                          | "\(.tag_name) \(.published_at)"' |
+                  while read -r tag published; do
+                    if [ "$tag" != "$tested" ] && [ "$(printf '%s\n%s\n' "$tested" "$tag" | sort -V | tail -n1)" = "$tag" ]; then
+                      echo "$tag ${published:0:10} $(( (now - $(date -u -d "$published" +%s)) / 86400 ))"
+                    fi
+                  done | sort -rV)
+          if [ -z "$newer" ]; then
+            echo "Tested: $tested. Nothing newer."; exit 0
           fi
-          title="whisper.cpp $latest is out (tested with $tested)"
+          pick=$(awk -v wait="$WAIT_DAYS" '$3 >= wait { print; exit }' <<<"$newer")
+          if [ -z "$pick" ]; then
+            echo "Tested: $tested. Newer, but not $WAIT_DAYS days old yet (tag, released, days):"
+            echo "$newer"; exit 0
+          fi
+          read -r tag released age <<<"$pick"
+          title="whisper.cpp $tag is out (tested with $tested)"
           if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -Fxq "$title"; then
-            echo "Issue already exists."; exit 0
+            echo "Issue already exists: $title"; exit 0
+          fi
+          younger=$(awk -v tag="$tag" '$1 == tag { exit } { printf "- %s, released %s (%s days ago)\n", $1, $2, $3 }' <<<"$newer")
+          if [ -n "$younger" ]; then
+            younger=$(printf 'Newer, not %s days old yet (each gets its own issue when it is):\n\n%s' "$WAIT_DAYS" "$younger")
           fi
           body=$(cat <<EOF
-          whisper.cpp **$latest** was released on $published. These tools were last tested with **$tested**.
+          whisper.cpp **$tag** was released on $released, $age days ago. These tools were last tested with **$tested**.
 
-          Release notes: https://github.com/ggml-org/whisper.cpp/releases/tag/$latest
+          - Release notes: https://github.com/ggml-org/whisper.cpp/releases/tag/$tag
+          - Problems others reported: https://github.com/ggml-org/whisper.cpp/issues?q=is%3Aissue+$tag+sort%3Acreated-desc
 
-          Suggested: let it age about two weeks, then on the server:
+          $younger
+
+          On the server (Docker and Windows: see docs/updating.md):
 
           - [ ] \`whisper-update-check\`
-          - [ ] \`whisper-build $latest --check\`, then \`whisper-build $latest\`
+          - [ ] \`whisper-build $tag --check\`, then \`whisper-build $tag\`
           - [ ] Switch \`/opt/whisper.cpp/current\` to it and restart \`whisper-server\`
           - [ ] Test: health, \`transcribe\` on a known file, silence gives no text, dictation with live words
           - [ ] Update \`WHISPER_CPP_VERSION\` and the version in the README and docs
 
-          See docs/updating.md. Close this issue when done or if you skip this release.
+          Close this issue when done or if you skip this release.
           EOF
           )
           gh issue create --title "$title" --body "$body"

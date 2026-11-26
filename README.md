@@ -279,7 +279,7 @@ Short version ([details](docs/security.md)):
 
 | What | How |
 |---|---|
-| whisper.cpp | Not maintained here. A weekly workflow opens an issue when a newer release than `WHISPER_CPP_VERSION` is out; [docs/updating.md](docs/updating.md) has the steps per setup |
+| whisper.cpp | Not maintained here. A daily workflow opens an issue once a release newer than `WHISPER_CPP_VERSION` is two weeks old; [docs/updating.md](docs/updating.md) has the steps per setup |
 | The app | `git pull`, then `pip install -r requirements.txt` in the venv, then restart it |
 | Python packages | Dependabot pull requests (weekly), tested by CI before merging |
 | Uninstall | Delete the folder and `~/.config/whisper`; the app's own folder holds its log and sounds: `%LOCALAPPDATA%\whisper-dictate`, `~/.local/state/whisper-dictate` or `~/Library/Application Support/whisper-dictate`. Server: `docker compose down -v`, or disable the service and delete `/opt/whisper.cpp` and `/var/lib/whisper` |
