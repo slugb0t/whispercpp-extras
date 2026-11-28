@@ -3,5 +3,16 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# local settings (may hold an API key)
-server/docker/.env
+# Local settings and credentials. Keep documented example files shareable.
+.env
+.env.*
+*.env
+!.env.example
+!*.env.example
+api_key
+*.pem
+*.key
+
+# Local runtime output
+*.log
+dictate/config.json

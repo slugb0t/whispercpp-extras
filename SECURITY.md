@@ -2,9 +2,11 @@
 
 ## Reporting a problem
 
-Please report security problems privately: on GitHub, open the **Security** tab of this repository and choose **Report a vulnerability**. Do not open a public issue for them.
+Please report security problems privately to [wheresdorian@gmail.com](mailto:wheresdorian@gmail.com), with `whispercpp-extras security` in the subject. Do not open a public issue for them.
 
-Useful to include: what you found, how to reproduce it, which part (dictation app, `transcribe`, server scripts, Docker setup) and which system. You should hear back within a week.
+If GitHub private vulnerability reporting is available, you can instead use [Report a vulnerability](https://github.com/slugb0t/whispercpp-extras/security/advisories/new). This feature needs to be enabled on a public repository; the email contact works independently of it.
+
+Useful to include: what you found, how to reproduce it, which part (dictation app, `transcribe`, server scripts, Docker setup) and which system. Use synthetic audio and redact credentials and personal transcripts. I aim to acknowledge reports within a week; this is a best-effort project rather than a guaranteed response service.
 
 ## What is covered
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/slugb0t/whispercpp-extras/blob/main/SECURITY.md
+    about: Follow the private contact instructions in the security policy.
+  - name: Documentation and troubleshooting
+    url: https://github.com/slugb0t/whispercpp-extras#troubleshooting
+    about: Check setup instructions and common problems before opening an issue.
