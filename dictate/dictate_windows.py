@@ -5,7 +5,8 @@ dictate_windows: the Windows parts of dictation.
            never Enter), one SendInput call per edit, which Windows inserts as one block
   Hotkey   low-level keyboard hook (pynput) that hides the hotkey from other programs
   Display  the on-screen pill: a layered window (per-pixel alpha) that never takes focus and
-           lets clicks pass through, with its own thread and message loop
+           lets clicks pass through, with its own thread and message loop; it goes back on
+           top of all other windows each time it appears
 """
 from __future__ import annotations
 
@@ -96,6 +97,7 @@ _sig(user32.PostMessageW, wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 _sig(user32.SetTimer, ctypes.c_size_t, wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p)
 _sig(user32.KillTimer, wt.BOOL, wt.HWND, ctypes.c_size_t)
 _sig(user32.ShowWindow, wt.BOOL, wt.HWND, ctypes.c_int)
+_sig(user32.SetWindowPos, wt.BOOL, wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT)
 _sig(user32.UpdateLayeredWindow, wt.BOOL, wt.HWND, wt.HDC, ctypes.POINTER(wt.POINT), ctypes.POINTER(wt.SIZE),
      wt.HDC, ctypes.POINTER(wt.POINT), wt.COLORREF, ctypes.POINTER(BLENDFUNCTION), wt.DWORD)
 _sig(user32.GetDC, wt.HDC, wt.HWND)
@@ -127,7 +129,9 @@ LLKHF_EXTENDED, LLKHF_LOWER_IL_INJECTED, LLKHF_INJECTED = 0x01, 0x02, 0x10
 WS_POPUP = 0x80000000
 WS_EX = 0x00080000 | 0x00000020 | 0x00000008 | 0x00000080 | 0x08000000  # layered, click-through, topmost, no taskbar, no focus
 WM_APP, WM_TIMER, WM_MOUSEACTIVATE, MA_NOACTIVATE = 0x8000, 0x0113, 0x0021, 3
-SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
+SW_HIDE = 0
+HWND_TOPMOST = wt.HWND(-1)
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x0001, 0x0002, 0x0010, 0x0040
 ULW_ALPHA, AC_SRC_ALPHA = 2, 1
 
 
@@ -323,7 +327,10 @@ class Display:
             gdi32.DeleteDC(mem)
             user32.ReleaseDC(None, screen)
         if not self.visible:
-            user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+            # Show it at the top of the always-on-top windows, not where it was: Windows can move a
+            # hidden window down the stack, behind normal windows, and a plain ShowWindow leaves it there.
+            user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)
             self.visible = True
 
     def hide(self):
