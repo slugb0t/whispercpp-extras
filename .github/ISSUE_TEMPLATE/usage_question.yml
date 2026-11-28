@@ -1,0 +1,30 @@
+name: Usage question
+description: Ask for help with setup or a supported workflow.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: "Start with SUPPORT.md and the README troubleshooting section. Never post API keys, private addresses, personal recordings, or transcripts."
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and component
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics, if needed
+      render: text

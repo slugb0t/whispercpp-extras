@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a reproducible problem in the app, CLI, or server setup.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "For vulnerabilities, follow SECURITY.md instead. Remove credentials, private addresses, personal transcripts, and recordings from anything you share."
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Dictation app
+        - transcribe CLI
+        - Docker server setup
+        - Linux service setup
+        - Proxy or authentication
+        - Documentation or other
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and environment
+      description: "Include the OS version, Python version, and desktop session when relevant. Use generic descriptions for private machines."
+      placeholder: "Windows 11, Python 3.13; or Debian 13, GNOME Wayland"
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Project revision and whisper.cpp version
+      description: "Use git rev-parse --short HEAD for this project. The upstream version is recorded separately in WHISPER_CPP_VERSION."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: "Use minimal synthetic text or audio, rather than personal content."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics
+      description: "Remove API keys, private URLs, usernames, and personal transcripts before posting."
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: "I checked the troubleshooting guide and existing issues."
+          required: true
+        - label: "This report contains no credentials, personal recordings, or private transcripts."
+          required: true

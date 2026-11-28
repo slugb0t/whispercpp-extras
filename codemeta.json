@@ -1,0 +1,42 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "name": "whispercpp-extras",
+  "description": "Local dictation and transcription tools around whisper.cpp, including live transcript corrections, a desktop overlay, a command-line client, and self-hosted server setups.",
+  "codeRepository": "https://github.com/slugb0t/whispercpp-extras",
+  "url": "https://github.com/slugb0t/whispercpp-extras",
+  "readme": "https://github.com/slugb0t/whispercpp-extras/blob/main/README.md",
+  "issueTracker": "https://github.com/slugb0t/whispercpp-extras/issues",
+  "license": "https://spdx.org/licenses/MIT",
+  "author": [
+    {
+      "@id": "https://github.com/slugb0t",
+      "@type": "Person",
+      "givenName": "Dorian",
+      "familyName": "Portillo",
+      "url": "https://dorianportillo.dev"
+    }
+  ],
+  "maintainer": {
+    "@id": "https://github.com/slugb0t"
+  },
+  "programmingLanguage": ["Python", "Bash", "PowerShell"],
+  "operatingSystem": ["Windows", "Linux", "macOS"],
+  "runtimePlatform": "Python 3.11 or newer for the dictation app; Bash and curl for the transcribe CLI",
+  "applicationCategory": "Speech recognition client tools",
+  "developmentStatus": "https://www.repostatus.org/#active",
+  "keywords": [
+    "whisper.cpp",
+    "speech-to-text",
+    "dictation",
+    "transcription",
+    "self-hosted",
+    "accessibility",
+    "privacy"
+  ],
+  "softwareRequirements": [
+    "A compatible whisper.cpp transcription server",
+    "See dictate/requirements.txt for platform-specific Python dependencies",
+    "macOS support is implemented but has not yet been verified on a real Mac"
+  ]
+}

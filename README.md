@@ -342,7 +342,18 @@ python -m pytest tests                                    # no server, mic or de
 docker build -f tests/linux/Dockerfile -t linux-test . && docker run --rm linux-test    # X11 + Wayland
 ```
 
-CI runs the unit tests on Linux (Python 3.11 and 3.13) and the Linux desktop tests on every push and pull request; Windows and macOS runners are added once the repository is public.
+CI runs the unit tests on Linux (Python 3.11 and 3.13) and the Linux desktop tests on every push and pull request. Windows and macOS unit-test jobs are already configured and run once the repository is public. Passing mocked tests does not establish that the app has been verified on a real Mac.
+
+## Contributing and support
+
+- [Contributing](CONTRIBUTING.md): issue reporting and pull request guidance.
+- [Getting help](SUPPORT.md): troubleshooting, questions, bug reports, and feature requests.
+- [Code of conduct](CODE_OF_CONDUCT.md): community standards and a private reporting contact.
+- [Security](SECURITY.md): report vulnerabilities privately.
+
+## Citation
+
+If you use these tools in research, cite this repository using [CITATION.cff](CITATION.cff) and identify the commit or release you used. [CodeMeta](codemeta.json) provides machine-readable project information. Citation of whispercpp-extras does not replace appropriate credit for whisper.cpp and the models used.
 
 ## Credits and license
 
