@@ -2,9 +2,11 @@
 
 All notable changes to this project are written down here, newest first.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases will use [Semantic Versioning](https://semver.org/spec/v2.0.0.html). There is no tagged release yet, so everything so far is under Unreleased.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions stay below 1.0.0 until every platform is tested (macOS is not yet).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-17
 
 ### Added
 
@@ -28,4 +30,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Voice detection no longer uses more CPU threads than `WHISPER_THREADS` in the systemd service and Docker. whisper.cpp always gives it 4 threads, which made it more than 3 times slower on a 2-core server. With the cap, 11 s of speech on an RTX 3090 takes 0.23 s instead of 0.36 s, with the same text. An existing systemd server gets it by installing the service file again ([Updating the server files](docs/updating.md#updating-the-server-files)).
 
-[Unreleased]: https://github.com/slugb0t/whispercpp-extras/commits/main
+[Unreleased]: https://github.com/slugb0t/whispercpp-extras/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/slugb0t/whispercpp-extras/releases/tag/v0.1.0

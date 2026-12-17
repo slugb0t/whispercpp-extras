@@ -2,6 +2,7 @@
   "@context": "https://w3id.org/codemeta/4.0",
   "@type": "SoftwareSourceCode",
   "name": "whispercpp-extras",
+  "version": "0.1.0",
   "description": "Local dictation and transcription tools around whisper.cpp, including live transcript corrections, a desktop overlay, a command-line client, and self-hosted server setups.",
   "codeRepository": "https://github.com/slugb0t/whispercpp-extras",
   "url": "https://github.com/slugb0t/whispercpp-extras",
