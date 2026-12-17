@@ -28,7 +28,7 @@ FROM build-${BACKEND} AS build
 ARG WHISPER_CPP_VERSION
 # ON: tuned for this machine's CPU (build where it runs). OFF: runs on any x86-64 CPU.
 ARG NATIVE=ON
-RUN test -n "$WHISPER_CPP_VERSION" || { echo "set WHISPER_CPP_VERSION (a release tag such as v1.9.5)"; exit 1; }
+RUN test -n "$WHISPER_CPP_VERSION" || { echo "set WHISPER_CPP_VERSION (a release tag such as v1.9.6)"; exit 1; }
 RUN git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp /src
 WORKDIR /src
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=${NATIVE} -DBUILD_SHARED_LIBS=OFF \

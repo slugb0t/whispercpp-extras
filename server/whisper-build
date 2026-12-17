@@ -4,7 +4,7 @@
 # tools, builds, then removes the tools again (keeps only the CUDA runtime libraries) unless
 # --keep-toolchain is given. Older builds stay in place, so switching back is one symlink.
 #
-# Usage:  whisper-build <tag>                    build and install, e.g. whisper-build v1.9.5
+# Usage:  whisper-build <tag>                    build and install, e.g. whisper-build v1.9.6
 #         whisper-build <tag> --keep-toolchain   same, but keep the build tools installed
 #         whisper-build <tag> --check            only check that the tag and the CUDA packages exist
 #

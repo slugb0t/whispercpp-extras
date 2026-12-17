@@ -28,15 +28,16 @@ Something wrong? Put the old tag back in `.env` and `docker compose up -d` (the 
 **systemd:**
 
 ```bash
-whisper-update-check                      # what is installed, what is out, how old it is
-whisper-build v1.9.6 --check              # tag and CUDA packages exist?
-whisper-build v1.9.6                      # builds next to the current version; nothing switches yet
-ln -sfn /opt/whisper.cpp/v1.9.6 /opt/whisper.cpp/current && systemctl restart whisper-server
+whisper-update-check                      # what is installed, what is out, how old it is; prints these steps with the tag filled in
+tag=v1.9.7                                # the new release (example)
+whisper-build $tag --check                # tag and CUDA packages exist?
+whisper-build $tag                        # builds next to the current version; nothing switches yet
+ln -sfn /opt/whisper.cpp/$tag /opt/whisper.cpp/current && systemctl restart whisper-server
 ```
 
 Something wrong? Point `current` back at the old folder and restart. Delete old folders once happy.
 
-**Windows zip:** download the zip from the new release's numbered pre-release, unzip it next to the old one, and start the new `whisper-server.exe` with the same options.
+**Windows zip:** download the zip from the numbered pre-release that the new release's notes link as **Nightly build** ([server-setup.md](server-setup.md#windows-prebuilt-zip)), unzip it next to the old one, and start the new `whisper-server.exe` with the same options.
 
 Then test:
 

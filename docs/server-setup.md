@@ -31,6 +31,8 @@ large-v3-turbo 8-bit, whisper.cpp v1.9.5, one request at a time (best of several
 | RTX 3090 (Linux service, over the network, 300 W power limit) | 0.37 s | 1.4 s | Smooth |
 | Ryzen 7 9800X3D, 8 threads, no GPU (Docker) | 6.0 s | 23 s | Too slow: set `"live": false` |
 
+v1.9.6 on the RTX 3090, side by side with v1.9.5 on the same server: about 7 to 10% slower (11 s of speech in 0.385 s instead of 0.360 s), almost all of it in voice detection (`--vad`). The text was identical. The other rows were measured with v1.9.5 only.
+
 Live words re-read everything said so far about once a second, so they need a GPU (any NVIDIA card from the last few generations does it). Without one, dictation still works: the text arrives a few seconds after you let go.
 
 Memory: the model takes about 1.4 GB of GPU memory (or RAM without a GPU).
@@ -56,7 +58,7 @@ Settings, all in `.env` (`docker compose up -d` again after a change):
 | Setting | Default | Notes |
 |---|---|---|
 | `COMPOSE_PROFILES` | `cpu` | `cpu`, `cuda` or `vulkan`; add `,proxy` for HTTPS and an API key ([security.md](security.md#reverse-proxy-with-an-api-key)) |
-| `WHISPER_CPP_VERSION` | `v1.9.5` | The release to build |
+| `WHISPER_CPP_VERSION` | `v1.9.6` | The release to build |
 | `WHISPER_BIND` | `127.0.0.1` | Only this computer. `0.0.0.0` lets your network in (the server has no login: see [security.md](security.md)) |
 | `WHISPER_PORT` | `8080` | Port on this computer |
 | `WHISPER_LANGUAGE` | `en` | Default language; clients can send `auto` or another code |
@@ -78,7 +80,7 @@ The container runs as a normal user with a read-only file system, no capabilitie
 
 ## Linux service (systemd)
 
-Runs `whisper-server` with CUDA as a systemd service, without Docker. This is also the way to share an NVIDIA GPU with an unprivileged Proxmox container. Tested on Debian 13 in an unprivileged Proxmox VE container with an RTX 3090 shared from the host (driver 595.112.07, CUDA 13.2, whisper.cpp v1.9.5).
+Runs `whisper-server` with CUDA as a systemd service, without Docker. This is also the way to share an NVIDIA GPU with an unprivileged Proxmox container. Tested on Debian 13 in an unprivileged Proxmox VE container with an RTX 3090 shared from the host (driver 595.112.07, CUDA 13.2, whisper.cpp v1.9.6).
 
 What you get:
 
@@ -133,9 +135,9 @@ install -m 755 server/whisper-build server/whisper-model-fetch server/whisper-up
 ### 3. Build whisper.cpp
 
 ```bash
-whisper-build v1.9.5 --check     # the tag and every CUDA package exist?
-whisper-build v1.9.5             # about 10 minutes with 4 cores; installs the CUDA build tools, removes them after
-ln -sfn /opt/whisper.cpp/v1.9.5 /opt/whisper.cpp/current
+whisper-build v1.9.6 --check     # the tag and every CUDA package exist?
+whisper-build v1.9.6             # about 10 minutes with 4 cores; installs the CUDA build tools, removes them after
+ln -sfn /opt/whisper.cpp/v1.9.6 /opt/whisper.cpp/current
 ```
 
 The build tools take several GB while building and are removed afterwards (`--keep-toolchain` keeps them). Give a small container 4 cores and 6 GB of RAM while building; 2 cores and 2 GB are enough to run the server.
@@ -218,7 +220,7 @@ An unprivileged container can share the host's GPU with other containers.
 
 ## Windows, prebuilt zip
 
-whisper.cpp publishes Windows builds, but not on the version tags themselves: they are on the numbered pre-release published the same day (for v1.9.5 that is **b5454**). Asset names change now and then; look for:
+whisper.cpp publishes Windows builds, but not on the version tags themselves: they are on a numbered pre-release, linked as **Nightly build** at the top of each release's notes. For v1.9.6 that is **b5907**, published three days before the tag; it differs from v1.9.6 only by a one-line change to a build file. Asset names change now and then; look for:
 
 | File | For |
 |---|---|
@@ -251,7 +253,7 @@ Not tested yet. Homebrew's `whisper.cpp` package leaves the server out, so build
 ```bash
 xcode-select --install                    # compilers, if not installed yet
 brew install cmake ffmpeg
-git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp
+git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp
 cd ~/whisper.cpp
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_SERVER=ON
 cmake --build build -j --target whisper-server
