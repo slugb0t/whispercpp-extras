@@ -10,8 +10,8 @@
 #   3. whisper.cpp: the release that whispercpp-extras release was tested with, or the one given
 #      with --whisper. Shows its age, notes and the issues others opened about it, then builds it
 #      next to the current one and switches. Never goes back to an older build unless asked to.
-#   4. Restarts the service once and waits for its health page. If it does not come up, puts the
-#      old build and the old service file back.
+#   4. Restarts the service once and waits for its health page. If it does not come up, puts back
+#      the old build and the files step 2 replaced.
 # Docker needs none of this (docs/updating.md).
 #
 # Usage:  whisper-server-update                     all steps, with the newest release
@@ -152,7 +152,8 @@ get_release() {
   exit "$rc"
 }
 
-# Step 2. Sets FILES_OK when the installed files match FROM afterwards, UNIT_CHANGED and BACKUP.
+# Step 2. Sets FILES_OK when the installed files match FROM afterwards, UNIT_CHANGED, BACKUP and
+# REPLACED (the files it has old copies of).
 install_files() {
   local f dst label missing="" changed=()
   for f in whisper-server-update whisper-build whisper-model-fetch whisper-update-check whisper-server.service; do
@@ -191,7 +192,7 @@ install_files() {
   mkdir -p "$BACKUP"
   for f in "${changed[@]}"; do
     dst=$(target "$f")
-    if [ -f "$dst" ]; then cp -p "$dst" "$BACKUP/"; fi
+    if [ -f "$dst" ]; then cp -p "$dst" "$BACKUP/"; REPLACED+=("$f"); fi
     case "$f" in
       *.service) install -m 644 "$FROM/$f" "$dst"; UNIT_CHANGED=1 ;;
       *) install -m 755 "$FROM/$f" "$dst" ;;
@@ -283,6 +284,16 @@ update_whisper() {
   echo "Switched $ROOT/current to $target (was $installed)."
 }
 
+# Puts back the files step 2 replaced, from their copies in $BACKUP. A file it added stays.
+put_back_files() {
+  local f dst
+  for f in "${REPLACED[@]}"; do
+    dst=$(target "$f")
+    cp -p --remove-destination "$BACKUP/$f" "$dst"
+    echo "  $dst is the old one again"
+  done
+}
+
 # Step 4.
 restart() {
   if [ "$UNIT_CHANGED" = 0 ] && [ "$SWITCHED" = 0 ]; then
@@ -308,11 +319,8 @@ restart() {
     ln -sfn "$OLD_CURRENT" "$ROOT/current"
     echo "  $ROOT/current points to $(basename "$OLD_CURRENT") again"
   fi
-  if [ "$UNIT_CHANGED" = 1 ] && [ -f "$BACKUP/whisper-server.service" ]; then
-    install -m 644 "$BACKUP/whisper-server.service" "$UNIT"
-    systemctl daemon-reload
-    echo "  the old service file is back"
-  fi
+  put_back_files
+  if [ "$UNIT_CHANGED" = 1 ]; then systemctl daemon-reload || true; fi
   systemctl restart whisper-server || true
   if healthy; then
     echo "The old version is running again: $HEALTH"
@@ -370,7 +378,7 @@ main() {
   EXTRAS_WEB=https://github.com/${WHISPER_EXTRAS_REPO:-slugb0t/whispercpp-extras}
   WAIT_DAYS=${WAIT_DAYS:-14}
   HEALTH_WAIT=${WHISPER_HEALTH_WAIT:-90}
-  UNIT_CHANGED=0 SWITCHED=0 FILES_OK=0 BACKUP="" OLD_CURRENT="" HEALTH=""
+  UNIT_CHANGED=0 SWITCHED=0 FILES_OK=0 BACKUP="" OLD_CURRENT="" HEALTH="" REPLACED=()
 
   if [ ! -f "$UNIT" ] || [ ! -e "$ROOT/current" ]; then
     echo "whisper-server-update: no systemd whisper-server here ($UNIT, $ROOT/current)." >&2
