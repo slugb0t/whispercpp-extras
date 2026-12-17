@@ -52,5 +52,6 @@ cat <<EOF
   3. ln -sfn $ROOT/$latest $ROOT/current && systemctl restart whisper-server
   4. Test: health page, transcribe a known file, silence gives no text, dictation works
   5. Problem? ln -sfn $current $ROOT/current && systemctl restart whisper-server
+Steps 1 to 3 in one run, asking first: whisper-server-update --whisper $latest
 EOF
 exit 10

@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+# whisper-server-update: updates a systemd whisper-server in one run from the releases of
+# whispercpp-extras on GitHub, so the server needs no git and no copy of the repo. Run it as root.
+# Each step shows what would change and asks first; nothing changes without a yes.
+#   1. whispercpp-extras: downloads the newest release, checks it against the release's SHA256SUMS
+#      and shows what changed since the installed one (from its CHANGELOG.md). Then goes on with
+#      that release's copy of this script.
+#   2. Server files (this script, the other scripts in /usr/local/sbin and the service file): shows
+#      a diff of each, then installs them and keeps the old ones in /var/backups/whisper-server.
+#   3. whisper.cpp: the release that whispercpp-extras release was tested with, or the one given
+#      with --whisper. Shows its age, notes and the issues others opened about it, then builds it
+#      next to the current one and switches. Never goes back to an older build unless asked to.
+#   4. Restarts the service once and waits for its health page. If it does not come up, puts the
+#      old build and the old service file back.
+# Docker needs none of this (docs/updating.md).
+#
+# Usage:  whisper-server-update                     all steps, with the newest release
+#         whisper-server-update --release v0.1.0    this release instead (an older one to go back)
+#         whisper-server-update --whisper v1.9.7    this whisper.cpp release instead of the tested one
+#         whisper-server-update --from DIR          the server files in DIR (the server folder of a
+#                                                   clone) instead of a release
+#
+# Settings (environment), the defaults match docs/server-setup.md: WHISPER_ROOT (/opt/whisper.cpp),
+# WAIT_DAYS (14: a younger whisper.cpp release gets a warning), WHISPER_SBIN (/usr/local/sbin),
+# WHISPER_UNIT (/etc/systemd/system/whisper-server.service), WHISPER_ENV_FILE
+# (/etc/default/whisper-server), WHISPER_BACKUPS (/var/backups/whisper-server), WHISPER_HEALTH_WAIT
+# (90 seconds), WHISPER_RELEASE_FILE (/var/lib/whispercpp-extras/release: the release installed
+# last), WHISPER_EXTRAS_REPO (slugb0t/whispercpp-extras; a fork's releases instead).
+set -euo pipefail
+
+WHISPER_API=https://api.github.com/repos/ggml-org/whisper.cpp
+WHISPER_WEB=https://github.com/ggml-org/whisper.cpp
+VERSION_TAG='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+step() { printf '\n== %s\n' "$1"; }
+
+ask() {
+  local answer
+  read -rp "$1 [y/N] " answer || answer=""
+  case "$answer" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
+}
+
+# One value from the settings file. Never sourced: values such as the prompt are not shell syntax.
+setting() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"'" || true; }
+names() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1" | sort -u; }
+field() { printf '%s' "$JSON" | grep -o "\"$1\": *\"[^\"]*\"" | head -n1 | sed 's/.*: *"\(.*\)"/\1/'; }
+newest() { printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1; }
+days_since() { echo $(( ( $(date +%s) - $(date -d "$1" +%s) ) / 86400 )); }
+target() { case "$1" in *.service) echo "$UNIT" ;; *) echo "$SBIN/$1" ;; esac; }
+
+healthy() {
+  local host port i
+  host=$(setting WHISPER_HOST); port=$(setting WHISPER_PORT)
+  case "$host" in ""|0.0.0.0|"::") host=127.0.0.1 ;; esac
+  for ((i = 0; i < HEALTH_WAIT; i++)); do
+    if HEALTH=$(curl -fsS --max-time 5 "http://$host:${port:-8080}/v1/health" 2>/dev/null); then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# The CHANGELOG.md sections from the top down to the one of release $2 (without $2: the top one).
+changes() {
+  awk -v stop="${2#v}" '
+    /^\[[A-Za-z0-9.]+\]: / { exit }
+    /^## \[[0-9]/ { v = substr($2, 2, length($2) - 2); if (n++ && (stop == "" || v == stop)) exit; on = 1 }
+    on { print ($0 == "" ? "" : "  " $0) }' "$1"
+}
+
+# Says when whisper.cpp has a release newer than $1.
+mention_newer() {
+  local latest
+  JSON=$(curl -fsS --max-time 20 "$WHISPER_API/releases/latest" 2>/dev/null) || return 0
+  latest=$(field tag_name)
+  if [ -n "$latest" ] && [ "$(newest "$1" "$latest")" != "$1" ]; then
+    echo "Newer whisper.cpp release: $latest. To review and try it: whisper-server-update --whisper $latest"
+  fi
+}
+
+# Step 1. Downloads a release and checks it. Another release than the installed one goes on in that
+# release's copy of this script, and this one exits with its result. The installed release sets
+# FROM and RELEASE, so steps 2 and 3 compare with it.
+get_release() {
+  local url tag published installed since ver file dir want got src rc=0
+  installed=$(cat "$RELEASE_FILE" 2>/dev/null || true)
+  url=$EXTRAS_API/releases/latest
+  if [ -n "$RELEASE" ]; then url=$EXTRAS_API/releases/tags/$RELEASE; fi
+  if ! JSON=$(curl -fsS --max-time 20 "$url"); then
+    echo "Could not get ${RELEASE:-the newest release} from GitHub; skipping the server files."
+    return 0
+  fi
+  tag=$(field tag_name)
+  published=$(field published_at)
+  if ! [[ $tag =~ $VERSION_TAG ]] || [ -z "$published" ]; then
+    echo "Unexpected answer from GitHub; skipping the server files."
+    return 0
+  fi
+  if [ -z "$RELEASE" ] && [ -n "$installed" ] && [ "$tag" != "$installed" ] &&
+     [ "$(newest "$installed" "$tag")" = "$installed" ]; then
+    echo "Installed: $installed, newer than the newest release ($tag); skipping the server files."
+    return 0
+  fi
+
+  ver=${tag#v}
+  file=whispercpp-extras-$ver.tar.gz
+  dir=$(mktemp -d)
+  TMP=$dir
+  if ! curl -fsSL --max-time 300 -o "$dir/$file" "$EXTRAS_WEB/releases/download/$tag/$file" ||
+     ! curl -fsSL --max-time 20 -o "$dir/SHA256SUMS" "$EXTRAS_WEB/releases/download/$tag/SHA256SUMS"; then
+    echo "Could not download $tag from GitHub; skipping the server files."
+    return 0
+  fi
+  want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$dir/SHA256SUMS")
+  got=$(sha256sum "$dir/$file" | cut -d' ' -f1)
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    echo "whisper-server-update: $file does not match the SHA256SUMS of release $tag. Not using it; nothing changed." >&2
+    exit 1
+  fi
+  tar -xzf "$dir/$file" -C "$dir" --no-same-owner
+  src=$dir/whispercpp-extras-$ver/server
+  if [ ! -f "$src/whisper-server-update" ]; then
+    echo "whisper-server-update: $file has no server/whisper-server-update. Not using it; nothing changed." >&2
+    exit 1
+  fi
+
+  if [ "$tag" = "$installed" ]; then
+    echo "Up to date: $installed (released ${published%%T*}); comparing the installed files with it."
+    FROM=$src RELEASE=$tag
+    return 0
+  fi
+  echo "Installed: ${installed:-unknown (this script has not installed a release here yet)}"
+  echo "Release:   $tag, released ${published%%T*}, $(days_since "$published") days ago; matches its SHA256SUMS"
+  echo "Notes:     $EXTRAS_WEB/releases/tag/$tag"
+  since=$installed
+  if [ -n "$installed" ] && [ "$(newest "$installed" "$tag")" = "$installed" ]; then
+    echo "It is older than the installed $installed. What it has:"
+    since=""
+  elif [ -n "$installed" ]; then
+    echo "What changed since $installed:"
+  else
+    echo "What is new in it:"
+  fi
+  changes "$src/../CHANGELOG.md" "$since"
+  if ! ask "Go on with $tag? Each step still asks before it changes anything."; then
+    echo "Staying on ${installed:-the installed files}."
+    return 0
+  fi
+  echo "Going on with the $tag copy of this script."
+  bash "$src/whisper-server-update" --from "$src" --release "$tag" ${WHISPER_TAG:+--whisper "$WHISPER_TAG"} || rc=$?
+  exit "$rc"
+}
+
+# Step 2. Sets FILES_OK when the installed files match FROM afterwards, UNIT_CHANGED and BACKUP.
+install_files() {
+  local f dst label missing="" changed=()
+  for f in whisper-server-update whisper-build whisper-model-fetch whisper-update-check whisper-server.service; do
+    [ -f "$FROM/$f" ] || continue
+    dst=$(target "$f")
+    if [ ! -f "$dst" ]; then
+      echo "$dst: not installed yet"
+      changed+=("$f")
+    elif ! cmp -s "$FROM/$f" "$dst"; then
+      label=${RELEASE:+release $RELEASE: server/$f}
+      diff -u --label "installed $dst" --label "${label:-$FROM/$f}" "$dst" "$FROM/$f" || true
+      changed+=("$f")
+    fi
+  done
+  if [ -f "$ENV_FILE" ] && [ -f "$FROM/whisper-server.env.example" ]; then
+    missing=$(comm -23 <(names "$FROM/whisper-server.env.example") <(names "$ENV_FILE") | paste -sd' ' -)
+    if [ -n "$missing" ]; then
+      echo "$ENV_FILE lacks settings that whisper-server.env.example has: $missing"
+      echo "This script never changes your settings: copy the ones you want from the example by hand."
+    fi
+  fi
+  if [ ${#changed[@]} = 0 ]; then
+    echo "The installed files match ${RELEASE:+release }${RELEASE:-$FROM}."
+    FILES_OK=1
+    return 0
+  fi
+  if [ -n "$missing" ] && [[ " ${changed[*]} " == *" whisper-server.service "* ]]; then
+    echo "If the new service file uses one of those settings, add it now (in another terminal) and then answer."
+  fi
+  echo "If you changed one of these files yourself, the diff shows it: say no and merge by hand."
+  if ! ask "Install ${changed[*]}? The old copies are kept."; then
+    echo "Not installed${RELEASE:+; the next run offers $RELEASE again}."
+    return 0
+  fi
+  BACKUP=$BACKUPS/$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$BACKUP"
+  for f in "${changed[@]}"; do
+    dst=$(target "$f")
+    if [ -f "$dst" ]; then cp -p "$dst" "$BACKUP/"; fi
+    case "$f" in
+      *.service) install -m 644 "$FROM/$f" "$dst"; UNIT_CHANGED=1 ;;
+      *) install -m 755 "$FROM/$f" "$dst" ;;
+    esac
+    echo "Installed $dst"
+  done
+  FILES_OK=1
+  echo "Old copies: $BACKUP"
+  if [ "$UNIT_CHANGED" = 1 ]; then systemctl daemon-reload; fi
+  case " ${changed[*]} " in
+    *" whisper-model-fetch "*) echo "whisper-model-fetch changed: run it to get any new model (it skips files that are already right)." ;;
+  esac
+}
+
+# Step 3. Sets SWITCHED and OLD_CURRENT.
+update_whisper() {
+  local installed tested="" target published age cores mem build by
+  OLD_CURRENT=$(readlink -f "$ROOT/current")
+  installed=$(basename "$OLD_CURRENT")
+  by=${RELEASE:+whispercpp-extras $RELEASE}
+  by=${by:-this copy of whispercpp-extras}
+  if [ -n "$FROM" ] && [ -f "$FROM/../WHISPER_CPP_VERSION" ]; then
+    tested=$(tr -d '[:space:]' < "$FROM/../WHISPER_CPP_VERSION")
+  fi
+  target=${WHISPER_TAG:-$tested}
+  if [ -z "$target" ]; then
+    echo "Installed: $installed"
+    mention_newer "$installed"
+    return 0
+  fi
+  if [ "$target" = "$installed" ]; then
+    echo "Up to date: $installed"
+    mention_newer "$installed"
+    return 0
+  fi
+  if [ -z "$WHISPER_TAG" ] && [ "$(newest "$installed" "$target")" = "$installed" ]; then
+    echo "Keeping $installed: it is newer than $target, the release $by was tested with."
+    mention_newer "$installed"
+    return 0
+  fi
+  if ! JSON=$(curl -fsS --max-time 20 "$WHISPER_API/releases/tags/$target"); then
+    echo "Could not get whisper.cpp $target from GitHub; skipping whisper.cpp."
+    return 0
+  fi
+  published=$(field published_at)
+  if [ -z "$published" ]; then
+    echo "Unexpected answer from GitHub; skipping whisper.cpp."
+    return 0
+  fi
+  age=$(days_since "$published")
+  echo "Installed:  $installed"
+  if [ -f "$OLD_CURRENT/BUILD-INFO" ]; then echo "            $(cat "$OLD_CURRENT/BUILD-INFO")"; fi
+  echo "Release:    $target, released ${published%%T*}, $age days ago"
+  if [ "$target" = "$tested" ]; then
+    echo "Tested:     $by was tested with it"
+  elif [ -n "$tested" ]; then
+    echo "Tested:     no, $by was tested with $tested"
+  fi
+  echo "Notes:      $WHISPER_WEB/releases/tag/$target"
+  echo "Issues:     $WHISPER_WEB/issues?q=is%3Aissue+$target+sort%3Acreated-desc"
+  if [ "$age" -lt "$WAIT_DAYS" ]; then
+    echo "It is only $age days old. Waiting until it is $WAIT_DAYS days old lets others find its early bugs first."
+  fi
+  if [ -x "$ROOT/$target/bin/whisper-server" ]; then
+    echo "Already built: $(cat "$ROOT/$target/BUILD-INFO" 2>/dev/null || echo "$ROOT/$target")"
+    ask "Switch to $target?" || { echo "Staying on $installed."; return 0; }
+  else
+    cores=$(nproc)
+    mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+    if [ "$cores" -lt 4 ] || [ "$mem" -lt 5500 ]; then
+      echo "This machine has $cores cores and $mem MB of RAM; the build wants about 4 cores and 6 GB."
+      echo "In a container, raise them on the host first and lower them again afterwards."
+    fi
+    ask "Build $target next to $installed and switch to it? About 10 minutes with 4 cores; nothing switches unless the build works." ||
+      { echo "Staying on $installed."; return 0; }
+    build=$SBIN/whisper-build
+    [ -f "$build" ] || build=${FROM:-$HERE}/whisper-build
+    if ! bash "$build" "$target" --check; then
+      echo "The check failed (see above); staying on $installed."
+      return 0
+    fi
+    if ! bash "$build" "$target"; then
+      echo "The build failed (see above); staying on $installed."
+      return 0
+    fi
+  fi
+  ln -sfn "$ROOT/$target" "$ROOT/current"
+  SWITCHED=1
+  echo "Switched $ROOT/current to $target (was $installed)."
+}
+
+# Step 4.
+restart() {
+  if [ "$UNIT_CHANGED" = 0 ] && [ "$SWITCHED" = 0 ]; then
+    echo "Nothing changed that needs a restart."
+    return 0
+  fi
+  systemctl restart whisper-server || true
+  if healthy; then
+    echo "whisper-server is up: $HEALTH"
+    echo "Now test by hand: transcribe a file you know (the same words), a few seconds of silence (no text), dictation."
+    echo "To go back later:"
+    if [ "$SWITCHED" = 1 ]; then
+      echo "  ln -sfn $OLD_CURRENT $ROOT/current && systemctl restart whisper-server"
+    fi
+    if [ "$UNIT_CHANGED" = 1 ] && [ -f "$BACKUP/whisper-server.service" ]; then
+      echo "  install -m 644 $BACKUP/whisper-server.service $UNIT && systemctl daemon-reload && systemctl restart whisper-server"
+    fi
+    echo "Builds on disk: $(find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name 'v*' -printf '%f\n' | sort -V | tr '\n' ' ')(delete old ones once you are happy)"
+    return 0
+  fi
+  echo "whisper-server did not answer its health page within $HEALTH_WAIT seconds. Putting the old version back."
+  if [ "$SWITCHED" = 1 ]; then
+    ln -sfn "$OLD_CURRENT" "$ROOT/current"
+    echo "  $ROOT/current points to $(basename "$OLD_CURRENT") again"
+  fi
+  if [ "$UNIT_CHANGED" = 1 ] && [ -f "$BACKUP/whisper-server.service" ]; then
+    install -m 644 "$BACKUP/whisper-server.service" "$UNIT"
+    systemctl daemon-reload
+    echo "  the old service file is back"
+  fi
+  systemctl restart whisper-server || true
+  if healthy; then
+    echo "The old version is running again: $HEALTH"
+  else
+    echo "It still does not answer."
+  fi
+  echo "See why in the log: journalctl -u whisper-server -n 50"
+  return 1
+}
+
+# After a good restart (or none needed): remembers which release's files are installed now.
+record() {
+  local old
+  old=$(cat "$RELEASE_FILE" 2>/dev/null || true)
+  if [ -z "$RELEASE" ] || [ "$FILES_OK" = 0 ] || [ "$old" = "$RELEASE" ]; then return 0; fi
+  mkdir -p "$(dirname "$RELEASE_FILE")"
+  echo "$RELEASE" > "$RELEASE_FILE"
+  echo "Installed release: $RELEASE${old:+ (was $old; to go back: whisper-server-update --release $old)}"
+}
+
+# All inside a function: bash reads a script while it runs it, and step 2 may replace this file.
+main() {
+  local v d
+  HERE=$(cd "$(dirname "$0")" && pwd)
+  FROM="" RELEASE="" WHISPER_TAG="" TMP=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; return 0 ;;
+      --release|--whisper|--from)
+        if [ $# -lt 2 ]; then echo "whisper-server-update: $1 needs a value (see --help)" >&2; return 1; fi
+        case "$1" in --release) RELEASE=$2 ;; --whisper) WHISPER_TAG=$2 ;; *) FROM=$2 ;; esac
+        shift ;;
+      *) echo "whisper-server-update: unknown argument $1 (see --help)" >&2; return 1 ;;
+    esac
+    shift
+  done
+  for v in "$RELEASE" "$WHISPER_TAG"; do
+    if [ -n "$v" ] && ! [[ $v =~ $VERSION_TAG ]]; then
+      echo "whisper-server-update: $v is not a release tag such as v1.2.3" >&2; return 1
+    fi
+  done
+  if [ -n "$FROM" ]; then
+    if [ ! -f "$FROM/whisper-server.service" ]; then
+      echo "whisper-server-update: $FROM is not the server folder of whispercpp-extras" >&2; return 1
+    fi
+    FROM=$(cd "$FROM" && pwd)
+  fi
+  ROOT=${WHISPER_ROOT:-/opt/whisper.cpp}
+  SBIN=${WHISPER_SBIN:-/usr/local/sbin}
+  UNIT=${WHISPER_UNIT:-/etc/systemd/system/whisper-server.service}
+  ENV_FILE=${WHISPER_ENV_FILE:-/etc/default/whisper-server}
+  BACKUPS=${WHISPER_BACKUPS:-/var/backups/whisper-server}
+  RELEASE_FILE=${WHISPER_RELEASE_FILE:-/var/lib/whispercpp-extras/release}
+  EXTRAS_API=https://api.github.com/repos/${WHISPER_EXTRAS_REPO:-slugb0t/whispercpp-extras}
+  EXTRAS_WEB=https://github.com/${WHISPER_EXTRAS_REPO:-slugb0t/whispercpp-extras}
+  WAIT_DAYS=${WAIT_DAYS:-14}
+  HEALTH_WAIT=${WHISPER_HEALTH_WAIT:-90}
+  UNIT_CHANGED=0 SWITCHED=0 FILES_OK=0 BACKUP="" OLD_CURRENT="" HEALTH=""
+
+  if [ ! -f "$UNIT" ] || [ ! -e "$ROOT/current" ]; then
+    echo "whisper-server-update: no systemd whisper-server here ($UNIT, $ROOT/current)." >&2
+    echo "It updates the systemd setup. Docker: git pull, then docker compose up -d (docs/updating.md)." >&2
+    return 1
+  fi
+  for d in "$SBIN" "$(dirname "$UNIT")" "$ROOT"; do
+    [ -w "$d" ] || { echo "whisper-server-update: cannot write to $d. Run it as root." >&2; return 1; }
+  done
+  trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
+
+  if [ -z "$FROM" ]; then
+    step "1. whispercpp-extras"
+    get_release
+  elif [ -z "$RELEASE" ]; then
+    step "1. whispercpp-extras"
+    echo "Using the server files in $FROM instead of a release."
+  fi
+  step "2. Server files"
+  if [ -n "$FROM" ]; then install_files; else echo "Skipped: no release to compare with."; fi
+  step "3. whisper.cpp"
+  update_whisper
+  step "4. Restart"
+  restart || return 1
+  record
+}
+main "$@"; exit
