@@ -31,7 +31,17 @@ large-v3-turbo 8-bit, whisper.cpp v1.9.5, one request at a time (best of several
 | RTX 3090 (Linux service, over the network, 300 W power limit) | 0.37 s | 1.4 s | Smooth |
 | Ryzen 7 9800X3D, 8 threads, no GPU (Docker) | 6.0 s | 23 s | Too slow: set `"live": false` |
 
-v1.9.6 on the RTX 3090, side by side with v1.9.5 on the same server: about 7 to 10% slower (11 s of speech in 0.385 s instead of 0.360 s), almost all of it in voice detection (`--vad`). The text was identical. The other rows were measured with v1.9.5 only.
+v1.9.6 on the RTX 3090, side by side with v1.9.5 on the same server (a 2-core container, best of 8, the same text every time):
+
+| Release | 11 s of speech | 55 s of speech |
+|---|---|---|
+| v1.9.5 | 0.33 s | 1.26 s |
+| v1.9.6 | 0.36 s | 1.38 s |
+| v1.9.6 with the thread cap below | 0.23 s | 0.74 s |
+
+v1.9.6 is a little slower at voice detection (`--vad`), and the thread cap more than makes up for it. The other rows of the first table were measured with v1.9.5, without the cap.
+
+**Voice detection and CPU threads.** whisper.cpp runs voice detection with 4 CPU threads, whatever `--threads` says. With fewer cores than that, the threads get in each other's way: in the 2-core container above, checking 55 s of audio took 0.87 s with 4 threads and 0.24 s with 2. So the systemd service and the Docker setup cap whisper.cpp's threads at `WHISPER_THREADS` (through `OMP_THREAD_LIMIT`). Keep `WHISPER_THREADS` at or below your number of cores. Voice detection never uses more than 4 threads, so the cap changes nothing when `WHISPER_THREADS` is 4 or more. The Windows zip and macOS setups have no cap, which matters only on a computer with fewer than 4 cores.
 
 Live words re-read everything said so far about once a second, so they need a GPU (any NVIDIA card from the last few generations does it). Without one, dictation still works: the text arrives a few seconds after you let go.
 
@@ -63,7 +73,7 @@ Settings, all in `.env` (`docker compose up -d` again after a change):
 | `WHISPER_PORT` | `8080` | Port on this computer |
 | `WHISPER_LANGUAGE` | `en` | Default language; clients can send `auto` or another code |
 | `WHISPER_PROMPT` | a few tech words | Words to expect, comma separated: the biggest accuracy win for names and jargon |
-| `WHISPER_THREADS` | `4` | CPU threads; for CPU-only, about your number of physical cores |
+| `WHISPER_THREADS` | `4` | CPU threads; for CPU-only, about your number of physical cores. Voice detection is capped at this too ([How fast](#how-fast)) |
 | `CUDA_ARCH` | `75;86;89;120` | NVIDIA generations: 75 RTX 20xx, 86 RTX 30xx, 89 RTX 40xx, 120 RTX 50xx |
 | `RENDER_GID` | | Vulkan: the group that owns `/dev/dri/renderD128` (`getent group render`) |
 | `NATIVE` | `ON` | `OFF` if the image will run on a different CPU than the one that built it |
@@ -173,6 +183,7 @@ Settings live in `/etc/default/whisper-server`; restart the service after a chan
 
 The service always runs with:
 - `--vad` and the Silero model: silence is skipped. Without it, Whisper invents text on silence (4 s of silence came back as "you can see the next one.").
+- `OMP_THREAD_LIMIT` set to `WHISPER_THREADS`, so voice detection uses no more threads than you allow ([How fast](#how-fast)).
 - `--convert`: uploads go through ffmpeg, so any audio or video format works. Because of that the unit is sandboxed (read-only system, private `/tmp`, no new privileges, memory cap).
 - `--request-path /v1 --inference-path /audio/transcriptions`: OpenAI-style paths, so tools that speak OpenAI's transcription API can use it with the base URL `http://<server>:<port>/v1`.
 

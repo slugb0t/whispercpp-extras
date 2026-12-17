@@ -19,7 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- whisper.cpp v1.9.6 is now the tested release and the default for Docker and the build steps ([#3](https://github.com/slugb0t/whispercpp-extras/issues/3)). On an RTX 3090 it gives the same text as v1.9.5 and is about 7 to 10% slower, almost all of it in voice detection.
+- whisper.cpp v1.9.6 is now the tested release and the default for Docker and the build steps ([#3](https://github.com/slugb0t/whispercpp-extras/issues/3)). On an RTX 3090 it gives the same text as v1.9.5 and is about 7 to 10% slower, almost all of it in voice detection. The voice detection fix below more than makes up for it.
 - The systemd update steps use a `tag` variable instead of a fixed version, and the Windows steps point at the **Nightly build** link in each release's notes, because version tags have no Windows zips of their own.
+
+### Fixed
+
+- Voice detection no longer uses more CPU threads than `WHISPER_THREADS` in the systemd service and Docker. whisper.cpp always gives it 4 threads, which made it more than 3 times slower on a 2-core server. With the cap, 11 s of speech on an RTX 3090 takes 0.23 s instead of 0.36 s, with the same text.
 
 [Unreleased]: https://github.com/slugb0t/whispercpp-extras/commits/main

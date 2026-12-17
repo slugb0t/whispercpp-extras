@@ -9,7 +9,9 @@ User=whisper
 Group=whisper
 EnvironmentFile=/etc/default/whisper-server
 WorkingDirectory=/var/lib/whisper
-ExecStart=/opt/whisper.cpp/current/bin/whisper-server \
+# whisper.cpp runs voice detection (--vad) with 4 CPU threads whatever --threads says. With fewer
+# cores that makes it several times slower, so cap its threads at WHISPER_THREADS (OpenMP builds).
+ExecStart=/usr/bin/env OMP_THREAD_LIMIT=${WHISPER_THREADS} /opt/whisper.cpp/current/bin/whisper-server \
   --host ${WHISPER_HOST} --port ${WHISPER_PORT} \
   --model ${WHISPER_MODEL} --language ${WHISPER_LANGUAGE} --threads ${WHISPER_THREADS} \
   --prompt ${WHISPER_PROMPT} \
