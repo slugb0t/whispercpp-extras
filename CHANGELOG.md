@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An HTTPS proxy with an API key for both server setups. It lets only transcription and health checks through and can get its certificate from Tailscale.
 - A release watch that opens an issue once a new whisper.cpp release is two weeks old.
 - `whisper-server-update` updates a systemd server in one run from this repo's releases, with no git on the server. It checks the download against the release's `SHA256SUMS`, shows what changed since the installed release and a diff of each server file, then builds the whisper.cpp release that release was tested with, after showing its age, notes and reported issues. It asks before each step, keeps the old files and build, and puts them back if the server does not come up after the restart ([Updating whisper.cpp on the server](docs/updating.md#updating-whispercpp-on-the-server)).
-- A release workflow: pushing a version tag publishes a release with its changelog section, the repo as a `.tar.gz` and `SHA256SUMS`, once `CHANGELOG.md`, `CITATION.cff` and `codemeta.json` all name that version ([Releasing](CONTRIBUTING.md#releasing)).
+- A release workflow: pushing a version tag on `main` publishes a release with its changelog section, the repo as a `.tar.gz` and `SHA256SUMS`, once `CHANGELOG.md`, `CITATION.cff` and `codemeta.json` all name that version ([Releasing](CONTRIBUTING.md#releasing)).
 - Unit tests and Linux desktop tests (X11 and Wayland) in CI, Dependabot, a security guide with a private reporting policy, contributing and support guides, and citation metadata.
 
 ### Changed

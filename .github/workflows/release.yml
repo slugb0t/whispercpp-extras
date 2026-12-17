@@ -4,8 +4,9 @@ name: release
 # CHANGELOG.md as the notes, the repo as whispercpp-extras-<version>.tar.gz, and SHA256SUMS, which
 # whisper-server-update checks before it uses a download. Stops before publishing anything if
 # CHANGELOG.md, CITATION.cff and codemeta.json do not all name the tag's version
-# (CONTRIBUTING.md, Releasing). The release is a draft until its files are attached, so it also
-# works with release immutability turned on.
+# (CONTRIBUTING.md, Releasing), or if the tag is not on main. The release is a draft until its
+# files are attached, so it also works with release immutability turned on; a re-run after a failed
+# publish removes the draft that run left.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -23,6 +24,14 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$TAG is not on main, so it is not released. Delete the tag and tag the merge on main."
+            exit 1
+          fi
       - name: Check the version and write the notes
         run: |
           python3 - <<'PY'
@@ -69,7 +78,14 @@ jobs:
           cat SHA256SUMS
       - name: Publish
         run: |
+          set -o pipefail
           version=${TAG#v}
+          # A run that failed after creating the draft leaves it behind; remove it and start again.
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            while read -r id; do
+              echo "Removing the draft release $id left by an earlier run"
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            done
           gh release create "$TAG" --verify-tag --draft --title "whispercpp-extras $TAG" --notes-file notes.md \
             "whispercpp-extras-$version.tar.gz" SHA256SUMS
           gh release edit "$TAG" --draft=false

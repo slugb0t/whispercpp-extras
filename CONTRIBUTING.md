@@ -47,6 +47,6 @@ Releases are what systemd servers update from (`whisper-server-update`), so publ
    git tag -a vX.Y.Z -m "whispercpp-extras vX.Y.Z" && git push origin vX.Y.Z
    ```
 
-3. The release workflow checks that the three files name the tag's version, then publishes the release with its CHANGELOG section as notes, the repo as `whispercpp-extras-X.Y.Z.tar.gz`, and `SHA256SUMS`. If the check fails, nothing is published: fix the files, delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again.
+3. The release workflow checks that the tag is on `main` and that the three files name its version, then publishes the release with its CHANGELOG section as notes, the repo as `whispercpp-extras-X.Y.Z.tar.gz`, and `SHA256SUMS`. If the check fails, nothing is published: fix the files, delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. If publishing itself fails, re-run the workflow: it removes the draft the failed run left and publishes again.
 
 With **Release immutability** turned on in the repository settings, a published release's files and tag cannot change afterwards; a fix then needs a new version.
