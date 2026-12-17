@@ -203,9 +203,14 @@ install_files() {
     esac
     echo "Installed $dst"
   done
-  FILES_OK=1
   echo "Old copies: $BACKUP"
-  if [ "$UNIT_CHANGED" = 1 ]; then systemctl daemon-reload; fi
+  if [ "$UNIT_CHANGED" = 1 ] && ! systemctl daemon-reload; then
+    echo "systemd could not load the new service file (systemctl daemon-reload failed). Putting the old files back."
+    put_back_files
+    echo "Nothing else changed. Check systemd (systemctl status), then run whisper-server-update again." >&2
+    exit 1
+  fi
+  FILES_OK=1
   case " ${changed[*]} " in
     *" whisper-model-fetch "*) echo "whisper-model-fetch changed: run it to get any new model (it skips files that are already right)." ;;
   esac
