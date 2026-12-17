@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project are written down here, newest first.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases will use [Semantic Versioning](https://semver.org/spec/v2.0.0.html). There is no tagged release yet, so everything so far is under Unreleased.
+
+## [Unreleased]
+
+### Added
+
+- This changelog.
+- Dictation app for Windows and Linux (macOS support is written but not tested yet). Hold a key and talk: words appear while you speak, fix themselves as more speech comes in, and get one last correction from a full pass when you let go. An on-screen pill and a tray icon show what it is doing. It never types control characters from a transcript.
+- Installers for the dictation app (Windows; Linux and macOS), `setup` and `check` commands, and update scripts that show what is new and ask before installing.
+- `transcribe`, a command-line client for files, with an optional API key.
+- Server setups for `whisper-server`: Docker (CPU, CUDA, Vulkan), a hardened systemd service that listens on localhost by default (`whisper-build`, `whisper-model-fetch`, `whisper-update-check`), the official Windows build, and macOS with a launch agent.
+- An HTTPS proxy with an API key for both server setups. It lets only transcription and health checks through and can get its certificate from Tailscale.
+- A release watch that opens an issue once a new whisper.cpp release is two weeks old.
+- Unit tests and Linux desktop tests (X11 and Wayland) in CI, Dependabot, a security guide with a private reporting policy, contributing and support guides, and citation metadata.
+
+### Changed
+
+- whisper.cpp v1.9.6 is now the tested release and the default for Docker and the build steps ([#3](https://github.com/slugb0t/whispercpp-extras/issues/3)). On an RTX 3090 it gives the same text as v1.9.5 and is about 7 to 10% slower, almost all of it in voice detection.
+- The systemd update steps use a `tag` variable instead of a fixed version, and the Windows steps point at the **Nightly build** link in each release's notes, because version tags have no Windows zips of their own.
+
+[Unreleased]: https://github.com/slugb0t/whispercpp-extras/commits/main

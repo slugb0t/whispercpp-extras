@@ -332,6 +332,7 @@ Short version ([details](docs/security.md)):
 | `server/macos/whisper-server.plist` | Start the server at login on a Mac |
 | `tests/` | Unit tests (`pytest tests`) and the Linux desktop tests (`tests/linux/`, in Docker) |
 | `WHISPER_CPP_VERSION` | The whisper.cpp release these tools were last tested with |
+| `CHANGELOG.md` | What changed, newest first |
 | `SECURITY.md`, `docs/security.md` | How to report a problem; what leaves your computer and how to run the server safely |
 
 ## Development

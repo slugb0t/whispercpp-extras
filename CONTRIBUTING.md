@@ -19,6 +19,7 @@ See the README for [installation](README.md#install) and [development and test c
 
 - Keep the change focused and explain the problem and resulting behavior.
 - Include regression tests when behavior changes. Documentation-only changes should have their links and commands checked.
+- Add a line to [CHANGELOG.md](CHANGELOG.md) under Unreleased for any change users will notice.
 - Say what you tested, on which platform, and what remains untested. Do not claim a manual desktop check from a mocked unit test.
 - Keep dependencies justified, and preserve the privacy boundaries documented in [docs/security.md](docs/security.md).
 - Use the existing Python and shell style, UTF-8, and LF line endings. Avoid unrelated formatting changes.
