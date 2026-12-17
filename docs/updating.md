@@ -25,7 +25,7 @@ docker compose up -d --build      # builds the new image next to the old one, th
 
 Something wrong? Put the old tag back in `.env` and `docker compose up -d` (the old image is still there). Once happy: `docker image rm whisper-server:<old tag>-cuda` (or `-cpu`, `-vulkan`).
 
-**systemd:**
+**systemd:** pulled a newer copy of this repo too? Install its server files first ([Updating the server files](#updating-the-server-files)), so the restart below also picks up a changed service file.
 
 ```bash
 whisper-update-check                      # what is installed, what is out, how old it is; prints these steps with the tag filled in
