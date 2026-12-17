@@ -9,13 +9,16 @@ x-server: &server
     dockerfile: docker/Dockerfile
     target: server
     args:
-      WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+      WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.6}
       CUDA_ARCH: ${CUDA_ARCH:-75;86;89;120}
       NATIVE: ${NATIVE:-ON}
   depends_on:
     models:
       condition: service_completed_successfully
   restart: unless-stopped
+  # whisper.cpp runs voice detection (--vad) with 4 CPU threads whatever --threads says: cap it
+  environment:
+    OMP_THREAD_LIMIT: ${WHISPER_THREADS:-4}
   command:
     - --host
     - 0.0.0.0
@@ -74,23 +77,23 @@ services:
   server-cpu:
     <<: *server
     profiles: [cpu]
-    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-cpu
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.6}-cpu
     build:
       <<: *build
       args:
         BACKEND: cpu
-        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.6}
         NATIVE: ${NATIVE:-ON}
 
   server-cuda:
     <<: *server
     profiles: [cuda]
-    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-cuda
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.6}-cuda
     build:
       <<: *build
       args:
         BACKEND: cuda
-        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.6}
         CUDA_ARCH: ${CUDA_ARCH:-75;86;89;120}
         NATIVE: ${NATIVE:-ON}
     deploy:
@@ -104,12 +107,12 @@ services:
   server-vulkan:
     <<: *server
     profiles: [vulkan]
-    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.5}-vulkan
+    image: whisper-server:${WHISPER_CPP_VERSION:-v1.9.6}-vulkan
     build:
       <<: *build
       args:
         BACKEND: vulkan
-        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.5}
+        WHISPER_CPP_VERSION: ${WHISPER_CPP_VERSION:-v1.9.6}
         NATIVE: ${NATIVE:-ON}
     devices:
       - /dev/dri:/dev/dri

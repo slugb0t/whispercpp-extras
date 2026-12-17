@@ -25,18 +25,19 @@ docker compose up -d --build      # builds the new image next to the old one, th
 
 Something wrong? Put the old tag back in `.env` and `docker compose up -d` (the old image is still there). Once happy: `docker image rm whisper-server:<old tag>-cuda` (or `-cpu`, `-vulkan`).
 
-**systemd:**
+**systemd:** pulled a newer copy of this repo too? Install its server files first ([Updating the server files](#updating-the-server-files)), so the restart below also picks up a changed service file.
 
 ```bash
-whisper-update-check                      # what is installed, what is out, how old it is
-whisper-build v1.9.6 --check              # tag and CUDA packages exist?
-whisper-build v1.9.6                      # builds next to the current version; nothing switches yet
-ln -sfn /opt/whisper.cpp/v1.9.6 /opt/whisper.cpp/current && systemctl restart whisper-server
+whisper-update-check                      # what is installed, what is out, how old it is; prints these steps with the tag filled in
+tag=v1.9.7                                # the new release (example)
+whisper-build $tag --check                # tag and CUDA packages exist?
+whisper-build $tag                        # builds next to the current version; nothing switches yet
+ln -sfn /opt/whisper.cpp/$tag /opt/whisper.cpp/current && systemctl restart whisper-server
 ```
 
 Something wrong? Point `current` back at the old folder and restart. Delete old folders once happy.
 
-**Windows zip:** download the zip from the new release's numbered pre-release, unzip it next to the old one, and start the new `whisper-server.exe` with the same options.
+**Windows zip:** download the zip from the numbered pre-release that the new release's notes link as **Nightly build** ([server-setup.md](server-setup.md#windows-prebuilt-zip)), unzip it next to the old one, and start the new `whisper-server.exe` with the same options.
 
 Then test:
 
@@ -49,6 +50,18 @@ Then test:
 | Dictation: hold the hotkey and talk | Words appear and get corrected |
 
 After a driver update on the host, `CUDA_VER` in `/etc/default/whisper-build` must stay at or below what the new driver supports, and in a container the pinned driver libraries must be updated to match (see [server-setup.md](server-setup.md#proxmox-container)).
+
+## Updating the server files
+
+The server scripts and the service file are copied out of this repo when you set up a server, so pulling a newer copy of the repo changes nothing on a running server. When [CHANGELOG.md](../CHANGELOG.md) lists a change to one of them, install them again from the repo folder:
+
+```bash
+install -m 755 server/whisper-build server/whisper-model-fetch server/whisper-update-check /usr/local/sbin/
+install -m 644 server/whisper-server.service /etc/systemd/system/
+systemctl daemon-reload && systemctl restart whisper-server
+```
+
+Keep your `/etc/default/whisper-server`: it holds your settings. Docker reads `compose.yaml` from the repo folder, so `docker compose up -d` after pulling is enough.
 
 ## Updating the dictation app
 
@@ -66,4 +79,4 @@ By hand: `git pull`, then run the installer again. Without the installer: `cd di
 
 ## After testing a new release
 
-Update `WHISPER_CPP_VERSION`, the version in `server/docker/.env.example`, the README and docs, and close the release-watch issue.
+Update `WHISPER_CPP_VERSION`, the Docker defaults in `server/docker/` (`compose.yaml` and `.env.example`) and the version in the docs, add a line to [CHANGELOG.md](../CHANGELOG.md) under Unreleased, and close the release-watch issue.
