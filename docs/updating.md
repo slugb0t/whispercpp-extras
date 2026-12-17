@@ -35,7 +35,7 @@ whisper-server-update --release v0.1.0      # a given release, also an older one
 whisper-server-update --from whispercpp-extras/server    # the server files of a clone instead of a release
 ```
 
-Each step shows what would change and asks first; nothing changes unless you type `y`.
+Each step shows what would change and asks first; nothing changes unless you type `y`. Only one run at a time: a second run started meanwhile stops before it changes anything.
 
 | Step | What it does |
 |---|---|

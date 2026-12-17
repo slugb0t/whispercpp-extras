@@ -12,6 +12,7 @@
 #      next to the current one and switches. Never goes back to an older build unless asked to.
 #   4. Restarts the service once and waits for its health page. If it does not come up, puts back
 #      the old build and the files step 2 replaced.
+# One run at a time: a second run started meanwhile stops before it changes anything.
 # Docker needs none of this (docs/updating.md).
 #
 # Usage:  whisper-server-update                     all steps, with the newest release
@@ -25,7 +26,8 @@
 # WHISPER_UNIT (/etc/systemd/system/whisper-server.service), WHISPER_ENV_FILE
 # (/etc/default/whisper-server), WHISPER_BACKUPS (/var/backups/whisper-server), WHISPER_HEALTH_WAIT
 # (90 seconds), WHISPER_RELEASE_FILE (/var/lib/whispercpp-extras/release: the release installed
-# last), WHISPER_EXTRAS_REPO (slugb0t/whispercpp-extras; a fork's releases instead).
+# last; update.lock next to it allows one run at a time), WHISPER_EXTRAS_REPO
+# (slugb0t/whispercpp-extras; a fork's releases instead).
 set -euo pipefail
 
 WHISPER_API=https://api.github.com/repos/ggml-org/whisper.cpp
@@ -390,6 +392,19 @@ main() {
   for d in "$SBIN" "$(dirname "$UNIT")" "$ROOT"; do
     [ -w "$d" ] || { echo "whisper-server-update: cannot write to $d. Run it as root." >&2; return 1; }
   done
+  # One run at a time. The release's copy of this script (step 1) runs under the lock of this run.
+  if [ -z "${WHISPER_UPDATE_LOCKED:-}" ]; then
+    d=$(dirname "$RELEASE_FILE")
+    mkdir -p "$d"
+    exec 9>"$d/update.lock"
+    if ! command -v flock >/dev/null; then
+      echo "flock is missing (util-linux), so another run at the same time is not stopped."
+    elif ! flock -n 9; then
+      echo "whisper-server-update: another run is going on ($d/update.lock). Let it finish first." >&2
+      return 1
+    fi
+    export WHISPER_UPDATE_LOCKED=1
+  fi
   trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
 
   if [ -z "$FROM" ]; then
