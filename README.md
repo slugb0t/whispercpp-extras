@@ -279,7 +279,7 @@ Short version ([details](docs/security.md)):
 
 | What | How |
 |---|---|
-| whisper.cpp | Not maintained here. A daily workflow opens an issue once a release newer than `WHISPER_CPP_VERSION` is two weeks old; [docs/updating.md](docs/updating.md) has the steps per setup |
+| whisper.cpp | Not maintained here. A daily workflow opens an issue once a release newer than `WHISPER_CPP_VERSION` is two weeks old; [docs/updating.md](docs/updating.md) has the steps per setup. On a systemd server, `whisper-server-update` does them in one run from this repo's releases, with no git on the server: it shows what changed and asks first |
 | The app | `bash dictate/update.sh` (Windows PowerShell: `dictate\update.ps1`): shows the new commits, asks, then pulls, updates the Python packages and restarts the app. Nothing updates by itself |
 | Python packages | Dependabot pull requests (weekly), tested by CI before merging |
 | Uninstall | Delete the folder and `~/.config/whisper`; the app's own folder holds its log and sounds: `%LOCALAPPDATA%\whisper-dictate`, `~/.local/state/whisper-dictate` or `~/Library/Application Support/whisper-dictate`. Server: `docker compose down -v`, or disable the service and delete `/opt/whisper.cpp` and `/var/lib/whisper` |
@@ -329,6 +329,7 @@ Short version ([details](docs/security.md)):
 | `server/docker/` | Dockerfile, compose file, `.env.example`, `compose.tailscale.yaml` (proxy on a Tailscale name) |
 | `server/Caddyfile`, `server/caddy/` | The HTTPS and API key proxy, for both setups |
 | `server/whisper-build`, `whisper-model-fetch`, `whisper-server.service`, `whisper-update-check` | The systemd setup |
+| `server/whisper-server-update` | Update a systemd server in one run from a release of this repo: the server files and whisper.cpp. Checks the download, shows what is new and asks at each step; puts the old version back if the server does not come up |
 | `server/macos/whisper-server.plist` | Start the server at login on a Mac |
 | `tests/` | Unit tests (`pytest tests`) and the Linux desktop tests (`tests/linux/`, in Docker) |
 | `WHISPER_CPP_VERSION` | The whisper.cpp release these tools were last tested with |

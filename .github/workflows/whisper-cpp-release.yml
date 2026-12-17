@@ -63,12 +63,11 @@ jobs:
 
           On the server (Docker and Windows: see docs/updating.md):
 
-          - [ ] \`whisper-update-check\`
-          - [ ] \`whisper-build $tag --check\`, then \`whisper-build $tag\`
-          - [ ] Switch \`/opt/whisper.cpp/current\` to it and restart \`whisper-server\`
+          - [ ] \`whisper-server-update --whisper $tag\` on a test server: review the release, build, switch and restart (by hand: docs/updating.md)
           - [ ] Test: health, \`transcribe\` on a known file, silence gives no text, dictation with live words
           - [ ] Update \`WHISPER_CPP_VERSION\`, the Docker defaults in \`server/docker/\` and the version in the docs
           - [ ] Add a line to \`CHANGELOG.md\` under Unreleased
+          - [ ] Publish a release of this repo (CONTRIBUTING.md, Releasing), so \`whisper-server-update\` offers the new version to servers
 
           Close this issue when done or if you skip this release.
           EOF

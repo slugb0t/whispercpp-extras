@@ -100,6 +100,9 @@ What you get:
 | Models | `/var/lib/whisper/models`: large-v3-turbo 8-bit (874 MB, about 1.4 GB of VRAM) and Silero VAD |
 | Service | `whisper-server`, runs as user `whisper`, sandboxed, memory capped at 1.5 GB |
 | Endpoint | `POST /v1/audio/transcriptions` (OpenAI-style), `GET /v1/health`, a test upload page at `/v1/` |
+| Updates | `whisper-server-update`, from the releases of this repo ([updating.md](updating.md#updating-whispercpp-on-the-server)) |
+
+Run the commands below as root in a copy of this repo: the newest [release](https://github.com/slugb0t/whispercpp-extras/releases) unpacked (check it with its `SHA256SUMS` as in [updating.md](updating.md#updating-whispercpp-on-the-server)), or a clone. The server keeps no copy of the repo: the files are installed from it.
 
 ### 1. GPU and CUDA packages
 The machine needs a working NVIDIA driver, and the CUDA runtime from NVIDIA's apt repository.
@@ -139,7 +142,7 @@ CUDA_ARCH=86      # 75 RTX 20xx, 86 RTX 30xx, 89 RTX 40xx, 120 RTX 50xx
 apt install -y ffmpeg curl                   # ffmpeg turns any upload (m4a, mp3, mp4) into 16 kHz audio
 useradd --system --home-dir /var/lib/whisper --create-home --shell /usr/sbin/nologin whisper
 usermod -aG video whisper                    # access to /dev/nvidia*
-install -m 755 server/whisper-build server/whisper-model-fetch server/whisper-update-check /usr/local/sbin/
+install -m 755 server/whisper-server-update server/whisper-build server/whisper-model-fetch server/whisper-update-check /usr/local/sbin/
 ```
 
 ### 3. Build whisper.cpp
