@@ -1,0 +1,75 @@
+name: release
+
+# Publishes a GitHub release when a version tag such as v0.1.0 is pushed: the tag's section of
+# CHANGELOG.md as the notes, the repo as whispercpp-extras-<version>.tar.gz, and SHA256SUMS, which
+# whisper-server-update checks before it uses a download. Stops before publishing anything if
+# CHANGELOG.md, CITATION.cff and codemeta.json do not all name the tag's version
+# (CONTRIBUTING.md, Releasing). The release is a draft until its files are attached, so it also
+# works with release immutability turned on.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the version and write the notes
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          tag = os.environ["TAG"]
+          version = tag[1:]
+          problems = []
+
+          changelog = open("CHANGELOG.md", encoding="utf-8").read()
+          section = re.search(rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d{{2}}-\d{{2}})\n(.*?)(?=^## \[|^\[[A-Za-z0-9.]+\]: |\Z)",
+                              changelog, re.M | re.S)
+          if not section or not section.group(2).strip():
+              problems.append(f"CHANGELOG.md has no section '## [{version}] - YYYY-MM-DD' with entries")
+
+          def cff(key):
+              found = re.search(rf"^{key}:\s*[\"']?([^\"'\s]+)[\"']?\s*$", open("CITATION.cff", encoding="utf-8").read(), re.M)
+              return found.group(1) if found else None
+
+          if cff("version") != version:
+              problems.append(f"CITATION.cff: version is {cff('version')}, not {version}")
+          if section and cff("date-released") != section.group(1):
+              problems.append(f"CITATION.cff: date-released is {cff('date-released')}, not {section.group(1)} as in CHANGELOG.md")
+          codemeta = json.load(open("codemeta.json", encoding="utf-8")).get("version")
+          if codemeta != version:
+              problems.append(f"codemeta.json: version is {codemeta}, not {version}")
+          if problems:
+              raise SystemExit("Not released:\n- " + "\n- ".join(problems))
+
+          # Links in the changelog are relative to the repo; on the release page they point at the tag.
+          base = f"https://github.com/{os.environ['GH_REPO']}/blob/{tag}/"
+          notes = re.sub(r"\]\((?!https?:|mailto:|#)([^)]+)\)", lambda m: f"]({base}{m.group(1)})",
+                         section.group(2).strip())
+          open("notes.md", "w", encoding="utf-8").write(notes + "\n")
+          print(notes)
+          PY
+      - name: Bundle and checksums
+        run: |
+          version=${TAG#v}
+          git archive --format=tar.gz --prefix="whispercpp-extras-$version/" -o "whispercpp-extras-$version.tar.gz" HEAD
+          sha256sum "whispercpp-extras-$version.tar.gz" > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
+        run: |
+          version=${TAG#v}
+          gh release create "$TAG" --verify-tag --draft --title "whispercpp-extras $TAG" --notes-file notes.md \
+            "whispercpp-extras-$version.tar.gz" SHA256SUMS
+          gh release edit "$TAG" --draft=false
