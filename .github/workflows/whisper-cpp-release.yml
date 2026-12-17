@@ -68,6 +68,7 @@ jobs:
           - [ ] Switch \`/opt/whisper.cpp/current\` to it and restart \`whisper-server\`
           - [ ] Test: health, \`transcribe\` on a known file, silence gives no text, dictation with live words
           - [ ] Update \`WHISPER_CPP_VERSION\` and the version in the README and docs
+          - [ ] Add a line to \`CHANGELOG.md\` under Unreleased
 
           Close this issue when done or if you skip this release.
           EOF
