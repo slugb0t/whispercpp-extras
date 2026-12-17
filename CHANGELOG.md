@@ -24,6 +24,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Voice detection no longer uses more CPU threads than `WHISPER_THREADS` in the systemd service and Docker. whisper.cpp always gives it 4 threads, which made it more than 3 times slower on a 2-core server. With the cap, 11 s of speech on an RTX 3090 takes 0.23 s instead of 0.36 s, with the same text.
+- Voice detection no longer uses more CPU threads than `WHISPER_THREADS` in the systemd service and Docker. whisper.cpp always gives it 4 threads, which made it more than 3 times slower on a 2-core server. With the cap, 11 s of speech on an RTX 3090 takes 0.23 s instead of 0.36 s, with the same text. An existing systemd server gets it by installing the service file again ([Updating the server files](docs/updating.md#updating-the-server-files)).
 
 [Unreleased]: https://github.com/slugb0t/whispercpp-extras/commits/main

@@ -51,6 +51,18 @@ Then test:
 
 After a driver update on the host, `CUDA_VER` in `/etc/default/whisper-build` must stay at or below what the new driver supports, and in a container the pinned driver libraries must be updated to match (see [server-setup.md](server-setup.md#proxmox-container)).
 
+## Updating the server files
+
+The server scripts and the service file are copied out of this repo when you set up a server, so pulling a newer copy of the repo changes nothing on a running server. When [CHANGELOG.md](../CHANGELOG.md) lists a change to one of them, install them again from the repo folder:
+
+```bash
+install -m 755 server/whisper-build server/whisper-model-fetch server/whisper-update-check /usr/local/sbin/
+install -m 644 server/whisper-server.service /etc/systemd/system/
+systemctl daemon-reload && systemctl restart whisper-server
+```
+
+Keep your `/etc/default/whisper-server`: it holds your settings. Docker reads `compose.yaml` from the repo folder, so `docker compose up -d` after pulling is enough.
+
 ## Updating the dictation app
 
 ```bash
@@ -67,4 +79,4 @@ By hand: `git pull`, then run the installer again. Without the installer: `cd di
 
 ## After testing a new release
 
-Update `WHISPER_CPP_VERSION`, the version in `server/docker/.env.example`, the README and docs, and close the release-watch issue.
+Update `WHISPER_CPP_VERSION`, the version in `server/docker/.env.example`, the README and docs, add a line to [CHANGELOG.md](../CHANGELOG.md) under Unreleased, and close the release-watch issue.
