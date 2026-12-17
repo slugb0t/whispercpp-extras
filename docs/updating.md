@@ -79,4 +79,4 @@ By hand: `git pull`, then run the installer again. Without the installer: `cd di
 
 ## After testing a new release
 
-Update `WHISPER_CPP_VERSION`, the version in `server/docker/.env.example`, the README and docs, add a line to [CHANGELOG.md](../CHANGELOG.md) under Unreleased, and close the release-watch issue.
+Update `WHISPER_CPP_VERSION`, the Docker defaults in `server/docker/` (`compose.yaml` and `.env.example`) and the version in the docs, add a line to [CHANGELOG.md](../CHANGELOG.md) under Unreleased, and close the release-watch issue.
