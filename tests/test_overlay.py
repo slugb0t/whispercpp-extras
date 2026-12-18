@@ -96,10 +96,11 @@ def test_windows_pill_comes_back_on_top():
     u.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
     u.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
     u.DestroyWindow.argtypes = [wt.HWND]
-    u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+    u.PostThreadMessageW.argtypes = [wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM]
     enum_proc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     u.EnumWindows.argtypes = [enum_proc, wt.LPARAM]
-    HWND_TOP, HWND_BOTTOM, GWL_EXSTYLE, WS_EX_TOPMOST, WM_CLOSE = wt.HWND(0), wt.HWND(1), -20, 0x8, 0x10
+    HWND_TOP, HWND_BOTTOM, GWL_EXSTYLE, WS_EX_TOPMOST, WM_QUIT = wt.HWND(0), wt.HWND(1), -20, 0x8, 0x12
     still = w.SWP_NOMOVE | w.SWP_NOSIZE | w.SWP_NOACTIVATE
 
     def stack() -> list:
@@ -126,7 +127,8 @@ def test_windows_pill_comes_back_on_top():
     finally:
         d.hide()
         u.DestroyWindow(other)
-        u.PostMessageW(d.hwnd, WM_CLOSE, 0, 0)
+        # Ends the pill's thread; its window goes with it.
+        u.PostThreadMessageW(u.GetWindowThreadProcessId(d.hwnd, None), WM_QUIT, 0, 0)
 
 
 def test_pixels_for_windows_and_cairo():
