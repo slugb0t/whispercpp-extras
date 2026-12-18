@@ -10,7 +10,7 @@ repository-code: "https://github.com/slugb0t/whispercpp-extras"
 url: "https://github.com/slugb0t/whispercpp-extras"
 license: MIT
 version: "0.1.0"
-date-released: "2026-12-17"
+date-released: "2026-12-18"
 keywords:
   - whisper.cpp
   - speech-to-text
