@@ -158,7 +158,8 @@ If only the dictation app uses the server (it always sends WAV), you can drop `-
 - The models are downloaded from Hugging Face and checked against pinned SHA-256 sums.
 - The prebuilt Windows zips: compare their SHA-256 with the value on the release page before unzipping ([server setup](server-setup.md#windows-prebuilt-zip)).
 - The app never updates itself. `dictate/update.sh` and `update.ps1` run only when you start them, show the new commits and ask before installing, and only fast-forward from the clone's own remote, so they never overwrite changes of your own.
+- Servers do not update themselves either. `whisper-server-update` runs only when you start it, asks before each step, keeps the old server files and build, and puts them back if the server does not come up after the restart. It downloads only this repo's releases, and uses one only if it matches the `SHA256SUMS` published with it; the diffs it shows before installing are the place to see what a release changes on your server. It never changes your settings file, and reads from it only the setting names and the address and port for the health check.
 - Python packages are pinned to exact versions in `dictate/requirements.txt`; Dependabot proposes updates, and the tests run on each one.
-- GitHub Actions run with read-only permissions, except the release watch, which may open issues. Third-party actions are pinned to full commit hashes, which Dependabot keeps current.
+- GitHub Actions run with read-only permissions, except the release watch, which may open issues, and the release workflow, which may publish a release when a maintainer pushes a version tag on `main`. Third-party actions are pinned to full commit hashes, which Dependabot keeps current.
 
 Found a security problem? See [SECURITY.md](../SECURITY.md): please report it privately rather than in a public issue.

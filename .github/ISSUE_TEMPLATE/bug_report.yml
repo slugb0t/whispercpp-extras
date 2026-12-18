@@ -30,7 +30,7 @@ body:
     id: revision
     attributes:
       label: Project revision and whisper.cpp version
-      description: "Use git rev-parse --short HEAD for this project. The upstream version is recorded separately in WHISPER_CPP_VERSION."
+      description: "The release of this project (a server shows it in /var/lib/whispercpp-extras/release), or git rev-parse --short HEAD in a clone. The whisper.cpp version: the build you run, or WHISPER_CPP_VERSION."
     validations:
       required: true
   - type: textarea
