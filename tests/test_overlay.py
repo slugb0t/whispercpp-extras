@@ -1,4 +1,5 @@
 """The on-screen pill: drawing, and the fade state machine that drives a display."""
+import sys
 import time
 
 import pytest
@@ -75,6 +76,57 @@ def test_level_scale():
     assert o.level_from_rms(0) == 0.0
     assert o.level_from_rms(32767) == 1.0
     assert 0.0 < o.level_from_rms(1000) < 1.0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows pill window")
+def test_windows_pill_comes_back_on_top():
+    """Windows can move the hidden pill down the stack, behind normal windows. Showing it again
+    must put it back above them, or it is drawn where nobody can see it."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    from PIL import Image
+
+    import dictate_windows as w
+
+    u = ctypes.WinDLL("user32")       # own function table: leaves the app module's signatures alone
+    u.CreateWindowExW.restype = wt.HWND
+    u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+    u.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+    u.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+    u.DestroyWindow.argtypes = [wt.HWND]
+    u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    enum_proc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    u.EnumWindows.argtypes = [enum_proc, wt.LPARAM]
+    HWND_TOP, HWND_BOTTOM, GWL_EXSTYLE, WS_EX_TOPMOST, WM_CLOSE = wt.HWND(0), wt.HWND(1), -20, 0x8, 0x10
+    still = w.SWP_NOMOVE | w.SWP_NOSIZE | w.SWP_NOACTIVATE
+
+    def stack() -> list:
+        """All top-level windows, top first."""
+        order = []
+        u.EnumWindows(enum_proc(lambda h, _: order.append(h) or True), 0)
+        return order
+
+    d = w.Display()
+    assert d.hwnd, "the pill window was not created"
+    # A normal window (not always on top), off screen, at the top of the normal windows.
+    other = u.CreateWindowExW(0x80 | 0x08000000, "Static", "test window", w.WS_POPUP,
+                              -32000, -32000, 1, 1, None, None, None, None)
+    try:
+        u.SetWindowPos(other, HWND_TOP, 0, 0, 0, 0, still | w.SWP_SHOWWINDOW)
+        u.SetWindowPos(d.hwnd, HWND_BOTTOM, 0, 0, 0, 0, still)          # stands in for Windows moving it down
+        order = stack()
+        assert order.index(d.hwnd) > order.index(other), "the test could not push the pill down"
+
+        d.show(Image.new("RGBA", (4, 4), (0, 0, 0, 0)), 1.0)            # see-through: nothing on screen
+        order = stack()
+        assert order.index(d.hwnd) < order.index(other), "the pill stayed behind a normal window"
+        assert u.GetWindowLongW(d.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST
+    finally:
+        d.hide()
+        u.DestroyWindow(other)
+        u.PostMessageW(d.hwnd, WM_CLOSE, 0, 0)
 
 
 def test_pixels_for_windows_and_cairo():
