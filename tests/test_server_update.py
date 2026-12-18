@@ -496,6 +496,20 @@ def test_puts_the_old_files_back_when_systemd_cannot_reload(srv):
     assert not list(srv.tmpdir.iterdir())
 
 
+def test_keeps_the_backups_of_a_run_in_the_same_second(srv):
+    srv.release("v0.2.0", files={"server/whisper-server.service": SERVICE + "Environment=NEW=1\n"})
+    now = time.time()
+    earlier = [srv.backups / time.strftime("%Y%m%d-%H%M%S", time.localtime(now + s)) for s in (0, 1)]
+    for folder in earlier:
+        write(folder / "whisper-server.service", "an earlier run's copy\n")
+    r = srv.run(answers="y\ny\n")
+    ok(r)
+    for folder in earlier:
+        assert (folder / "whisper-server.service").read_text() == "an earlier run's copy\n"
+    new, = set(srv.backups.iterdir()) - set(earlier)
+    assert (new / "whisper-server.service").read_text() == SERVICE
+
+
 def test_goes_back_to_an_older_release(srv):
     srv.release("v0.2.0", files={"server/whisper-server.service": SERVICE + "Environment=NEW=1\n"})
     write(srv.unit, SERVICE + "Environment=NEW=1\n")
