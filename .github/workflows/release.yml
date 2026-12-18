@@ -4,15 +4,21 @@ name: release
 # CHANGELOG.md as the notes, the repo as whispercpp-extras-<version>.tar.gz, and SHA256SUMS, which
 # whisper-server-update checks before it uses a download. Stops before publishing anything if
 # CHANGELOG.md, CITATION.cff and codemeta.json do not all name the tag's version
-# (CONTRIBUTING.md, Releasing), or if the tag is not on main. The release is a draft until its
-# files are attached, so it also works with release immutability turned on; a re-run after a failed
-# publish removes the draft that run left.
+# (CONTRIBUTING.md, Releasing), if the tag is not on main, or if a newer version is already
+# published. The release is a draft until its files are attached, so it also works with release
+# immutability turned on; a re-run after a failed publish removes the draft that run left.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: write
+
+# One release at a time, so the check for a newer version sees the release before it. Tags pushed
+# meanwhile wait their turn; by default GitHub would cancel all but the last one waiting.
+concurrency:
+  group: release
+  queue: max
 
 jobs:
   release:
@@ -70,6 +76,25 @@ jobs:
           open("notes.md", "w", encoding="utf-8").write(notes + "\n")
           print(notes)
           PY
+      - name: Remove a draft left by an earlier run
+        run: |
+          set -o pipefail
+          # A run that failed after creating the draft leaves it behind.
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            while read -r id; do
+              echo "Removing the draft release $id left by an earlier run"
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            done
+      - name: Check that no newer version is published
+        run: |
+          set -o pipefail
+          # Servers update to the release published last, so an older version must not come after a newer one.
+          newest=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))' | sort -V | tail -n 1)
+          if [ "$(printf '%s\n' "$newest" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]; then
+            echo "::error::$newest is already published, so the older $TAG is not released. Delete the tag and release a version above $newest."
+            exit 1
+          fi
       - name: Bundle and checksums
         run: |
           version=${TAG#v}
@@ -78,14 +103,7 @@ jobs:
           cat SHA256SUMS
       - name: Publish
         run: |
-          set -o pipefail
           version=${TAG#v}
-          # A run that failed after creating the draft leaves it behind; remove it and start again.
-          gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
-            while read -r id; do
-              echo "Removing the draft release $id left by an earlier run"
-              gh api -X DELETE "repos/$GH_REPO/releases/$id"
-            done
           gh release create "$TAG" --verify-tag --draft --title "whispercpp-extras $TAG" --notes-file notes.md \
             "whispercpp-extras-$version.tar.gz" SHA256SUMS
           gh release edit "$TAG" --draft=false
