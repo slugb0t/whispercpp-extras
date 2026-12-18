@@ -39,13 +39,13 @@ Releases are what systemd servers update from (`whisper-server-update`), so publ
 
 1. In a pull request:
    - [CHANGELOG.md](CHANGELOG.md): rename the entries under Unreleased to `## [X.Y.Z] - YYYY-MM-DD`, leave an empty `## [Unreleased]` above it, and update the links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`, `[X.Y.Z]` points at the release).
-   - `CITATION.cff`: `version: X.Y.Z` and `date-released` with the same date.
+   - `CITATION.cff`: `version: "X.Y.Z"` and `date-released` with the same date.
    - `codemeta.json`: `"version": "X.Y.Z"`.
-2. Once it is merged, tag that merge commit and push the tag. The second command finds the commit that set the version. Name it in the tag command, so nothing merged later gets into the release:
+2. Once it is merged, tag that merge commit and push the tag. The second command finds the commit that first set the version. Name it in the tag command, so nothing merged later gets into the release:
 
    ```bash
    git fetch origin
-   git log -1 --oneline --first-parent -S"X.Y.Z" origin/main -- CITATION.cff     # the merge commit
+   git log --reverse --oneline --first-parent -S'version: "X.Y.Z"' origin/main -- CITATION.cff | head -n 1     # the merge commit
    git tag -a vX.Y.Z -m "whispercpp-extras vX.Y.Z" <merge commit> && git push origin vX.Y.Z
    ```
 
