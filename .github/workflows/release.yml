@@ -14,9 +14,11 @@ on:
 permissions:
   contents: write
 
-# One release at a time, so the check for a newer version sees the release before it.
+# One release at a time, so the check for a newer version sees the release before it. Tags pushed
+# meanwhile wait their turn; by default GitHub would cancel all but the last one waiting.
 concurrency:
   group: release
+  queue: max
 
 jobs:
   release:
@@ -74,6 +76,15 @@ jobs:
           open("notes.md", "w", encoding="utf-8").write(notes + "\n")
           print(notes)
           PY
+      - name: Remove a draft left by an earlier run
+        run: |
+          set -o pipefail
+          # A run that failed after creating the draft leaves it behind.
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            while read -r id; do
+              echo "Removing the draft release $id left by an earlier run"
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            done
       - name: Check that no newer version is published
         run: |
           set -o pipefail
@@ -92,14 +103,7 @@ jobs:
           cat SHA256SUMS
       - name: Publish
         run: |
-          set -o pipefail
           version=${TAG#v}
-          # A run that failed after creating the draft leaves it behind; remove it and start again.
-          gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
-            while read -r id; do
-              echo "Removing the draft release $id left by an earlier run"
-              gh api -X DELETE "repos/$GH_REPO/releases/$id"
-            done
           gh release create "$TAG" --verify-tag --draft --title "whispercpp-extras $TAG" --notes-file notes.md \
             "whispercpp-extras-$version.tar.gz" SHA256SUMS
           gh release edit "$TAG" --draft=false
