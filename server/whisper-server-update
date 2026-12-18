@@ -193,6 +193,8 @@ install_files() {
     return 0
   fi
   BACKUP=$BACKUPS/$(date +%Y%m%d-%H%M%S)
+  # A run that ended within the same second has that folder: wait for a new second, own copies only.
+  while [ -e "$BACKUP" ]; do sleep 1; BACKUP=$BACKUPS/$(date +%Y%m%d-%H%M%S); done
   mkdir -p "$BACKUP"
   for f in "${changed[@]}"; do
     dst=$(target "$f")
