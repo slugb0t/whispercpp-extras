@@ -41,10 +41,11 @@ Releases are what systemd servers update from (`whisper-server-update`), so publ
    - [CHANGELOG.md](CHANGELOG.md): rename the entries under Unreleased to `## [X.Y.Z] - YYYY-MM-DD`, leave an empty `## [Unreleased]` above it, and update the links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`, `[X.Y.Z]` points at the release).
    - `CITATION.cff`: `version: X.Y.Z` and `date-released` with the same date.
    - `codemeta.json`: `"version": "X.Y.Z"`.
-2. Once it is merged, tag the merge on `main` and push the tag:
+2. Once it is merged, tag that merge commit and push the tag. Name the commit, so nothing merged later gets into the release:
 
    ```bash
-   git tag -a vX.Y.Z -m "whispercpp-extras vX.Y.Z" && git push origin vX.Y.Z
+   git fetch origin && git log --oneline --first-parent -5 origin/main     # find the merge commit
+   git tag -a vX.Y.Z -m "whispercpp-extras vX.Y.Z" <merge commit> && git push origin vX.Y.Z
    ```
 
 3. The release workflow checks that the tag is on `main` and that the three files name its version, then publishes the release with its CHANGELOG section as notes, the repo as `whispercpp-extras-X.Y.Z.tar.gz`, and `SHA256SUMS`. If the check fails, nothing is published: fix the files, delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. If publishing itself fails, re-run the workflow: it removes the draft the failed run left and publishes again.

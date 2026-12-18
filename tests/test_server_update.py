@@ -60,6 +60,12 @@ FAKE_SYSTEMCTL = """#!/bin/bash
 echo "systemctl $*" >> "$FAKE_LOG"
 if [ "$1" = daemon-reload ] && [ -n "${FAKE_RELOAD_FAILS:-}" ]; then exit 1; fi
 """
+# The clock stays on one second for the first two backup folder names, then moves on to the next.
+FAKE_DATE = """#!/bin/bash
+[ "$*" = +%Y%m%d-%H%M%S ] || exec REAL_DATE "$@"
+echo name >> "$FAKE_DIR/names"
+if [ "$(wc -l < "$FAKE_DIR/names")" -le 2 ]; then echo 20261218-120000; else echo 20261218-120001; fi
+"""
 SERVICE = "[Service]\nExecStart=/opt/whisper.cpp/current/bin/whisper-server\n"
 ENV_EXAMPLE = "WHISPER_HOST=127.0.0.1\nWHISPER_PORT=8080\nWHISPER_PROMPT=Example words\n"
 ENV_FILE = "WHISPER_HOST=127.0.0.1\nWHISPER_PORT=8080\nWHISPER_PROMPT=Private words, never shown\n"
@@ -498,16 +504,14 @@ def test_puts_the_old_files_back_when_systemd_cannot_reload(srv):
 
 def test_keeps_the_backups_of_a_run_in_the_same_second(srv):
     srv.release("v0.2.0", files={"server/whisper-server.service": SERVICE + "Environment=NEW=1\n"})
-    now = time.time()
-    earlier = [srv.backups / time.strftime("%Y%m%d-%H%M%S", time.localtime(now + s)) for s in (0, 1)]
-    for folder in earlier:
-        write(folder / "whisper-server.service", "an earlier run's copy\n")
+    write(srv.fake / "bin" / "date", FAKE_DATE.replace("REAL_DATE", shutil.which("date")), 0o755)
+    earlier, new = srv.backups / "20261218-120000", srv.backups / "20261218-120001"
+    write(earlier / "whisper-server.service", "an earlier run's copy\n")
     r = srv.run(answers="y\ny\n")
     ok(r)
-    for folder in earlier:
-        assert (folder / "whisper-server.service").read_text() == "an earlier run's copy\n"
-    new, = set(srv.backups.iterdir()) - set(earlier)
+    assert (earlier / "whisper-server.service").read_text() == "an earlier run's copy\n"
     assert (new / "whisper-server.service").read_text() == SERVICE
+    assert set(srv.backups.iterdir()) == {earlier, new}
 
 
 def test_goes_back_to_an_older_release(srv):
