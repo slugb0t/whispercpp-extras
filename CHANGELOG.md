@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: the dictation app no longer leaks memory on every key event (PyObjC 13.1).
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
