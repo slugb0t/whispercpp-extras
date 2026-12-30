@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The README shows the Recorder with pictures, and its details moved to their own page, [docs/recorder.md](docs/recorder.md).
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
