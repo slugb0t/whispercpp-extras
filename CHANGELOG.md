@@ -6,8 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Local conversation corrections for speaker names and assignments, text, timing and overlap, with split/merge and persistent Undo/Redo. Separate saved overrides take priority over refreshed predictions and feed search and export without rewriting originals or training the model.
+- Audio review with a draggable waveform beneath a fixed playhead, zoom, adjustable range handles and looping across audio pieces. Review selections do not trim or delete audio.
+- Persistent sidebar icon rail with labeled navigation controls in expanded mode and tooltip labels when collapsed. Recent recordings opens the full date-grouped history with a history icon, while Kept audio has a separate star icon. Narrow windows keep the rail accessible and expand navigation as an overlay. Clicking a recording opens its conversation.
+- Shared Windows app icon across the tray, Recorder and taskbar, with visible status badges. Named `WhisperDictation.exe` and `WhisperRecorder.exe` hosts identify app processes in Task Manager, and the installer uses the branded launcher and shortcut icon.
+- Merged headphone playback by default, with both recording sources in both ears, plus an optional separated microphone-left/computer-right layout. The channel icon and Settings switch layouts while retaining listening position and playback state. Original audio stays unchanged. Play/pause and conversation actions use icons with tooltips and accessible labels.
+- The Recorder, Windows only, in its first version (improvements to its windows will follow): it records your mic and the computer's sound for calls, Discord or streams. It puts the mic on the left channel and the computer's sound (what a call app plays) on the right, keeps the two in sync, and writes them to disk as it goes in pieces of up to a minute. `python dictate/dictate_recorder.py --check 60` records a test and reports each channel's level and clock drift; `--list` shows the devices. The installer now also installs PyAudioWPatch, which can record what the computer plays.
+- Recorder in the tray menu: Start recording, Stop recording, Show recording, Recordings and Recorder settings, with a red mark on the tray icon while it records.
+- Recorder pill at the bottom of the screen while it records: the time and level, or what needs a look (a device that stopped, no computer sound, server offline), and "Saved in Recordings" at the end. The dictation pill moves up to make room.
+- Sound check before a recording: mic and computer sound levels, the devices to record, a name, and names and topics that help spell them.
+- Live transcript while recording, as You (your mic) and Others (the computer's sound), saved as `transcript.md` next to the audio. Pieces wait while you dictate, so dictation stays quick. A server that drops out does not stop the recording: the transcript marks the gap and catches up when the server is back.
+- `dictate.py record-start` and `record-stop` start and stop the Recorder from scripts and shortcuts.
+- Recordings library, Windows only: browse existing recordings, search names and transcripts, play audio continuously across pieces, seek from transcript timestamps, rename, copy and export. The sound check, live transcript and settings use the same design, in a separate pywebview/WebView2 process that communicates through pipes, so dictation never waits for a window. The installer also installs pywebview.
+- Date-grouped History with transcript snippets, recent recordings in an adaptive sidebar, a Kept audio view, and global search with Ctrl+K. Conversations highlight transcript search matches without hiding context, follow playback by segment, and offer a collapsible details panel. A docked player continues across library navigation, shows a waveform sampled from saved audio, and remembers listening positions while the window stays open. Light, Dark and Follow Windows themes and history density are saved in Recorder settings.
+- Microphone-only and computer-sound-only recordings, with real source levels before starting. Leaving a Recorder window keeps capture running; finishing and offline states stay visible.
+- Keep audio, Recently deleted with restore for 7, 30 (default) or 90 days or until deleted by hand, confirmed permanent deletion, and optional 30-day or 90-day audio retention. Automatic audio retention starts off, previews affected recordings before it is enabled, and preserves transcripts. Retry missing transcript parts from saved audio, keeping a backup of the previous transcript.
+- Back and forward through the Recorder's pages with the mouse Back and Forward buttons or `Alt+Left` and `Alt+Right`, keeping the scroll position of each page.
+- `WHISPER_DICTATE_PREVIEW` adds a label to the tray tooltip, to tell a branch being tried from the installed app.
+
 ### Fixed
 
+- Keep saved waveform bars anchored to recording time during dragging, preserving their heights as they move beneath the playhead. Ignore delayed playback-position events while the drag is held.
+- Remove the redundant overview waveform and seek slider beneath the fixed-playhead audio navigator. Show elapsed time and total duration under the remaining waveform.
+- Windows tray activation opens Recordings. Global search dismisses on a backdrop click and has a close button. Waveform and transcript text clicks seek audio while preserving playback state, skip controls use labeled icons, and a hidden player can be restored without losing position or speed. Clarify that recent recordings include unstarred audio and Keep protects audio from automatic cleanup.
+- Smooth the audio-driven waveform between samples, with a quick rise and gentler fall. Recorder window level meters ease between updates too.
 - macOS: the dictation app no longer leaks memory on every key event (PyObjC 13.1).
 
 ## [0.1.0] - 2026-12-18
