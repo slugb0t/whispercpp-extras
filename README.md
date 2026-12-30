@@ -248,12 +248,12 @@ transcribe -h
 
 ### The Recorder (Windows)
 
-Records calls, meetings, streams and voice memos, and writes down what was said. Your mic is **You**, the computer's sound is **Others**. Recordings and transcripts are kept on your PC, and the audio goes only to your own server to be transcribed.
+Records calls, meetings, streams and voice memos, and writes down what was said. Your mic is **You**, the computer's sound is **Others**. Recordings and transcripts are kept on your PC, and the audio goes only to the server you set up, to be transcribed.
 
 ![A saved meeting in the Recorder: the transcript with You and Others, and a player with the waveform below it](docs/images/recorder-conversation.png)
 
 - **Start:** tray menu > Start recording. A sound check shows that both sides are heard before you begin.
-- **While it records:** the transcript follows about a minute behind, and dictation keeps working. If the server drops out, the recording goes on and the text catches up.
+- **While it records:** the transcript follows about a minute behind, and dictation keeps working. If the server drops out, the recording goes on and the text catches up once it is back. If it is still away when you stop, the missing parts stay marked: open the recording and use Retry transcription later.
 - **Afterward:** search every recording, click a line to hear it, correct text and speakers, copy or export.
 - Tell everyone that you're recording.
 

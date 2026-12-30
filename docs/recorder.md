@@ -6,7 +6,7 @@ The pictures show made-up recordings. This is the first version, so the windows 
 
 ## Make a recording
 
-Tray menu > Start recording. A sound check shows how loud your mic and the computer's sound are, and takes a name and the names and topics that come up (they help spell them). The recording goes to `recordings` in the app's folder, one folder per recording with the audio in pieces of about a minute and `transcript.md`. A window shows the transcript as it comes in, about a minute behind, as You (your mic) and Others (the computer's sound, such as a call). Dictation keeps working while it records: the Recorder's pieces wait while you dictate. If the server drops out, the recording goes on and the transcript catches up when it is back. Tell everyone that you're recording.
+Tray menu > Start recording. A sound check shows how loud your mic and the computer's sound are, and takes a name and the names and topics that come up (they help spell them). The recording goes to `recordings` in the app's folder, one folder per recording with the audio in pieces of about a minute and `transcript.md`. A window shows the transcript as it comes in, about a minute behind, as You (your mic) and Others (the computer's sound, such as a call). Dictation keeps working while it records: the Recorder's pieces wait while you dictate. If the server drops out, the recording goes on and the transcript catches up when it is back. If it is still away when you stop, the missing parts stay marked: open the recording and use Retry transcription later. Tell everyone that you're recording.
 
 ![The sound check before a recording: a name, the microphone, the computer's sound with their levels, and names that come up](images/recorder-sound-check.png)
 
