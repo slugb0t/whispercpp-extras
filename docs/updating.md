@@ -49,7 +49,7 @@ It ends with the commands to go back later, and the tests below are still yours 
 **No `whisper-server-update` yet** (a server set up before it existed): get it once from the newest release. From then on it updates itself and the other server files, always asking first.
 
 ```bash
-v=0.1.0                                   # the newest release on https://github.com/slugb0t/whispercpp-extras/releases
+v=0.2.0                                   # the newest release on https://github.com/slugb0t/whispercpp-extras/releases
 cd "$(mktemp -d)"
 curl -fLO https://github.com/slugb0t/whispercpp-extras/releases/download/v$v/whispercpp-extras-$v.tar.gz
 curl -fLO https://github.com/slugb0t/whispercpp-extras/releases/download/v$v/SHA256SUMS
