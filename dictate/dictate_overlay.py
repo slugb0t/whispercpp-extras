@@ -5,6 +5,10 @@ dictate_overlay: a small pill at the bottom of the screen that shows what dictat
   working     amber dot, "Transcribing..."
   message     short note ("Nothing heard", "Mic is silent", ...) that fades out by itself
 
+RecorderPill is the Recorder's own pill (Windows), wider, below the dictation pill while a
+recording runs: a red dot, "Recording", the sound level and the time; or what needs a look
+("Server offline, still recording", "No computer sound: check the device").
+
 The pill is drawn here with Pillow, the same on every system. The platform module supplies a
 `display`: a window that never takes focus and lets clicks pass through, with
 
@@ -33,7 +37,11 @@ RED, AMBER, GREY, BLUE, GREEN = (239, 68, 68), (245, 158, 11), (156, 163, 175), 
 BARS = 26
 SIZE = (220, 40)      # logical pixels at 100 % scaling
 MARGIN = 14           # above the taskbar / dock
+RECORDER_SIZE = (300, 40)
+RECORDER_BARS = 16
+GAP = 8               # between the Recorder's pill and the dictation pill above it
 FADE_IN, FADE_OUT = 0.10, 0.18
+LEVEL_ATTACK, LEVEL_RELEASE = 0.045, 0.12   # seconds: follow speech quickly, settle more gently
 
 
 def level_from_rms(rms: float) -> float:
@@ -71,6 +79,7 @@ class Overlay:
         self.text, self.color, self.until = "", GREY, 0.0
         self.started = 0.0
         self.levels: deque[float] = deque([0.0] * BARS, maxlen=BARS)
+        self.visual_levels = [0.0] * BARS
         self.alpha = 0.0
         self.last_tick = 0.0
         self.visible = False
@@ -83,6 +92,7 @@ class Overlay:
         with self.lock:
             self.mode, self.started = "recording", time.monotonic()
             self.levels.extend([0.0] * BARS)
+            self.visual_levels = [0.0] * len(self.levels)
         self.display.wake()
 
     def level(self, rms: float):
@@ -115,12 +125,20 @@ class Overlay:
             if self.mode == "message" and now >= self.until:
                 self.mode = "hidden"
             mode, levels, started = self.mode, list(self.levels), self.started
+            if mode in ("recording", "follow"):
+                if len(self.visual_levels) != len(levels):
+                    self.visual_levels = [0.0] * len(levels)
+                self.visual_levels = [
+                    shown + (target - shown) * -math.expm1(-dt / (LEVEL_ATTACK if target > shown else LEVEL_RELEASE))
+                    for shown, target in zip(self.visual_levels, levels)
+                ]
+                levels = list(self.visual_levels)
             text, color = self.text, self.color
         try:
             if mode != "hidden":
                 if not self.visible:
                     self.scale = self.display.place()
-                self.frame = render(mode, now, levels, now - started, text, color, self.scale, self.font)
+                self.frame = self.draw(mode, now, levels, now - started, text, color)
                 self.alpha = min(1.0, self.alpha + dt / FADE_IN)
             else:
                 self.alpha = max(0.0, self.alpha - dt / FADE_OUT)
@@ -136,6 +154,110 @@ class Overlay:
             log.exception("overlay error")
             return False
         return True
+
+    def draw(self, mode, now, levels, elapsed, text, color) -> Image.Image:
+        return render(mode, now, levels, elapsed, text, color, self.scale, self.font)
+
+
+class RecorderPill(Overlay):
+    """The Recorder's pill. follow(source) shows what source() returns, about ten times a second:
+    (text, color, level as RMS, seconds) while there is something to show, None to fade out.
+    "Recording" gets the level bars; other texts are shown as they are, with the time when there is one.
+    message() works as for the dictation pill."""
+
+    def __init__(self, display, font_files: list[str]):
+        self.source = None
+        self.seconds: float | None = None
+        self.next_read = 0.0
+        super().__init__(display, font_files)
+        self.levels = deque([0.0] * RECORDER_BARS, maxlen=RECORDER_BARS)
+
+    def follow(self, source):
+        with self.lock:
+            self.source, self.next_read = source, 0.0
+            self.mode, self.text = "follow", ""
+            self.levels.extend([0.0] * RECORDER_BARS)
+            self.visual_levels = [0.0] * RECORDER_BARS
+        self.display.wake()
+
+    def message(self, text: str, color=GREY, seconds: float = 1.6):
+        with self.lock:
+            self.source = None
+        super().message(text, color, seconds)
+
+    def hide(self):
+        with self.lock:
+            self.source = None
+        super().hide()
+
+    def _tick(self) -> bool:
+        now = time.monotonic()
+        with self.lock:
+            source = self.source if self.mode == "follow" and now >= self.next_read else None
+        if source is not None:
+            try:
+                state = source()
+            except Exception:
+                log.exception("recorder pill")
+                state = None
+            with self.lock:
+                if self.mode == "follow" and self.source is source:
+                    self.next_read = now + 0.1
+                    if state is None:
+                        self.mode, self.source = "hidden", None
+                    else:
+                        self.text, self.color, rms, self.seconds = state
+                        self.levels.append(max(level_from_rms(rms), self.levels[-1] * 0.55))
+        return super()._tick()
+
+    def draw(self, mode, now, levels, elapsed, text, color) -> Image.Image:
+        if mode == "message":
+            return render_recorder(text, color, None, None, now, self.scale, self.font)
+        return render_recorder(text, color, levels if text == "Recording" else None, self.seconds, now,
+                               self.scale, self.font)
+
+
+def clock(seconds: float) -> str:
+    """12:41, or 1:02:41 from an hour on."""
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def render_recorder(text, color, levels, seconds, now=0.0, scale=1.0, font=None) -> Image.Image:
+    """One frame of the Recorder's pill: a dot in `color` (red pulses), the text, level bars when
+    `levels` is given, and the time when `seconds` is."""
+    k = 2 * scale
+    W, H = int(RECORDER_SIZE[0] * k), int(RECORDER_SIZE[1] * k)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=H // 2, fill=(17, 17, 19, 238),
+                        outline=(255, 255, 255, 34), width=max(1, int(k)))
+    cy = H / 2
+    font = font or Fonts([])
+    a = 255
+    if color == RED:
+        a = int(255 * (0.6 + 0.4 * (0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.1))))
+    r = 5.5 * k
+    d.ellipse((20 * k - r, cy - r, 20 * k + r, cy + r), fill=(*color, a))
+    f = font(int(12.5 * k))
+    right = W - 16 * k
+    if seconds is not None:
+        t = clock(seconds)
+        d.text((right, cy), t, font=font(int(12 * k)), fill=(255, 255, 255, 170), anchor="rm")
+        right -= d.textlength(t, font=font(int(12 * k))) + 12 * k
+    while len(text) > 1 and d.textlength(text, font=f) > right - 34 * k:
+        text = text[:-2] + "…"
+    d.text((34 * k, cy), text, font=f, fill=(255, 255, 255, 230), anchor="lm")
+    if levels:
+        x0 = 34 * k + d.textlength(text, font=f) + 12 * k
+        slot = (right - x0) / len(levels)
+        bw = max(k, slot * 0.5)
+        hmax, hmin = H - 18 * k, 3 * k
+        for i, v in enumerate(levels):
+            h = hmin + (hmax - hmin) * v
+            x = x0 + i * slot + (slot - bw) / 2
+            d.rounded_rectangle((x, cy - h / 2, x + bw, cy + h / 2), radius=bw / 2, fill=(255, 255, 255, 235))
+    return img.resize((W // 2, H // 2), Image.LANCZOS)
 
 
 def render(mode, now, levels, elapsed, text="", color=GREY, scale=1.0, font=None) -> Image.Image:
