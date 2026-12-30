@@ -78,6 +78,57 @@ def test_level_scale():
     assert 0.0 < o.level_from_rms(1000) < 1.0
 
 
+def test_audio_shape_moves_between_samples_and_settles_without_overshoot(monkeypatch):
+    now=[10.0]
+    monkeypatch.setattr(o.time,'monotonic',lambda:now[0])
+    pill=o.Overlay(FakeDisplay(),[])
+    pill.recording()
+    pill.level(3000)
+    target=list(pill.levels)
+    pill._tick()
+    now[0]+=.033
+    pill._tick()
+    first=list(pill.visual_levels)
+    assert 0 < first[-1] < target[-1]
+    now[0]+=.033
+    pill._tick()
+    assert first[-1] < pill.visual_levels[-1] < target[-1]
+    assert list(pill.levels)==target  # smoothing does not invent or replace the measured history
+    with pill.lock:
+        pill.levels.clear()
+        pill.levels.extend([0.0]*o.BARS)
+    before=pill.visual_levels[-1]
+    now[0]+=.033
+    pill._tick()
+    assert 0 < pill.visual_levels[-1] < before
+    for _ in range(30):
+        now[0]+=.033
+        pill._tick()
+    assert max(pill.visual_levels)<.001
+
+
+def test_audio_smoothing_follows_time_instead_of_frame_count(monkeypatch):
+    def animate(step):
+        now=[10.0]
+        monkeypatch.setattr(o.time,'monotonic',lambda:now[0])
+        pill=o.Overlay(FakeDisplay(),[])
+        pill.recording()
+        pill.level(3000)
+        pill._tick()
+        for _ in range(round(.2/step)):
+            now[0]+=step
+            pill._tick()
+        return pill.visual_levels[-1]
+    assert animate(1/30)==pytest.approx(animate(1/60))
+
+
+def test_a_new_recording_resets_the_smoothed_audio_history():
+    pill=o.RecorderPill(RecorderDisplay(),[])
+    pill.visual_levels=[.8]*o.RECORDER_BARS
+    pill.follow(lambda:('Recording',o.RED,1000,0))
+    assert pill.visual_levels==[0]*o.RECORDER_BARS
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows pill window")
 def test_windows_pill_comes_back_on_top():
     """Windows can move the hidden pill down the stack, behind normal windows. Showing it again
@@ -137,3 +188,69 @@ def test_pixels_for_windows_and_cairo():
     img.putpixel((1, 0), (255, 255, 255, 128))
     assert o.bgra_premultiplied(img) == bytes([0, 0, 255, 255, 128, 128, 128, 128])
     assert o.with_alpha(img, 0.5).getpixel((0, 0))[3] == 127
+
+
+# ---------- the Recorder's pill ----------
+class RecorderDisplay(FakeDisplay):
+    def __init__(self):
+        super().__init__()
+        self.frames = []
+
+    def show(self, img, alpha):
+        assert img.size == o.RECORDER_SIZE
+        self.frames.append(img)
+        self.shown.append(alpha)
+
+
+def test_recorder_pill_follows_the_recording_and_fades_when_it_ends():
+    d = RecorderDisplay()
+    pill = o.RecorderPill(d, [])
+    state = {"now": ("Recording", o.RED, 3000, 61.0)}
+    pill.follow(lambda: state["now"])
+    run_ticks(d, 8)
+    assert d.shown and pill.text == "Recording" and pill.seconds == 61.0
+    assert max(pill.levels) > 0.5, "the level bars did not move"
+    state["now"] = ("Server offline, still recording", o.RED, 0.0, 70.0)
+    run_ticks(d, 5)
+    assert pill.text == "Server offline, still recording"
+    state["now"] = None                             # the transcript is finished
+    assert run_ticks(d, 40) is False
+    assert d.hidden == 1 and not pill.visible
+
+
+def test_recorder_pill_message_replaces_what_it_follows():
+    d = RecorderDisplay()
+    pill = o.RecorderPill(d, [])
+    calls = []
+    pill.follow(lambda: calls.append(1) or ("Recording", o.RED, 0, 1.0))
+    run_ticks(d, 3)
+    pill.message("Saved in Recordings", o.GREEN, seconds=0.15)
+    seen = len(calls)
+    assert run_ticks(d, 40) is False
+    assert len(calls) == seen and pill.source is None
+
+
+def test_recorder_pill_survives_a_source_that_fails():
+    d = RecorderDisplay()
+    pill = o.RecorderPill(d, [])
+    pill.follow(lambda: 1 / 0)
+    assert run_ticks(d, 40) is False                # logged, then hidden
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5, 2.0])
+@pytest.mark.parametrize("text,levels,seconds", [
+    ("Recording", [0.5] * o.RECORDER_BARS, 3725.0),
+    ("Finishing the transcript (3 left)", None, None),
+    ("Computer sound stopped: check the device, and a lot more text that cannot fit", None, 12.0)])
+def test_recorder_render_size(scale, text, levels, seconds):
+    img = o.render_recorder(text, o.AMBER, levels, seconds, 0.0, scale)
+    assert img.size == (int(o.RECORDER_SIZE[0] * scale), int(o.RECORDER_SIZE[1] * scale))
+    assert img.getpixel((0, 0))[3] == 0
+    assert img.getpixel((int(8 * scale), img.height // 2))[3] > 200
+
+
+def test_recorder_clock():
+    assert o.clock(0) == "0:00"
+    assert o.clock(61.9) == "1:01"
+    assert o.clock(3599) == "59:59"
+    assert o.clock(3725) == "1:02:05"

@@ -49,6 +49,30 @@ def test_commands_reach_the_app(platform):
         server.close()
 
 
+def test_recorder_commands_go_to_the_recorder(platform):
+    asked = []
+
+    def record(cmd):
+        asked.append(cmd)
+        return "ok" if cmd == "record-start" else "not recording"
+    server = dictate.ControlServer(platform, lambda cmd: None, lambda: "idle", record)
+    try:
+        assert dictate.send_command(platform, "record-start") == "ok"
+        assert dictate.send_command(platform, "record-stop") == "not recording"
+        assert asked == ["record-start", "record-stop"]
+    finally:
+        server.close()
+
+
+def test_recorder_commands_without_a_recorder(platform):
+    server, got, _ = serve(platform)
+    try:
+        assert dictate.send_command(platform, "record-start") == "this app has no Recorder"
+        assert got == []
+    finally:
+        server.close()
+
+
 def test_the_key_is_private(platform):
     dictate.control_key(platform)
     key = platform.app_dir / "control.key"
