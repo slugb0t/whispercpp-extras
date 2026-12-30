@@ -3,7 +3,7 @@
   "@type": "SoftwareSourceCode",
   "name": "whispercpp-extras",
   "version": "0.1.0",
-  "description": "Local dictation and transcription tools around whisper.cpp, including live transcript corrections, a desktop overlay, a command-line client, and self-hosted server setups.",
+  "description": "Local dictation and transcription tools around whisper.cpp, including live transcript corrections, a desktop overlay, a Windows recorder for calls and voice memos, a command-line client, and self-hosted server setups.",
   "codeRepository": "https://github.com/slugb0t/whispercpp-extras",
   "url": "https://github.com/slugb0t/whispercpp-extras",
   "readme": "https://github.com/slugb0t/whispercpp-extras/blob/main/README.md",

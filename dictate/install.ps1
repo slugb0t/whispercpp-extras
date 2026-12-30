@@ -57,7 +57,7 @@ function Find-Python {
 function Get-DictateProcesses {
     # Running copies of the app (any folder): only one can run per user, so an old one would keep
     # the new one from starting. Commands like "dictate.py --test" are not the app.
-    Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe'" |
+    Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe' OR Name = 'WhisperDictation.exe'" |
         Where-Object { $_.CommandLine -and $_.CommandLine -match 'dictate\.py"?\s*$' }
 }
 
@@ -102,6 +102,11 @@ $ErrorActionPreference = 'Stop'
 if ($setupCode -ge 2) { throw 'Setup stopped (see above). Run this again when ready.' }
 $checkOk = $setupCode -eq 0
 
+# Prepare named Windows processes with the app's embedded icon.
+& $VenvPython (Join-Path $Here 'dictate_identity.py') | Out-Null
+$namedHost = Join-Path $Venv 'Scripts\WhisperDictation.exe'
+if (Test-Path -LiteralPath $namedHost) { $VenvPythonw = $namedHost }
+
 # 4. Start at login
 if (-not $NoAutostart) {
     $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Whisper dictation.lnk'
@@ -115,6 +120,7 @@ if (-not $NoAutostart) {
     $s.Arguments = "`"$App`""
     $s.WorkingDirectory = $Here
     $s.Description = 'Whisper dictation: hold Right Ctrl and talk'
+    $s.IconLocation = Join-Path $Here 'assets\whisper-dictation.ico'
     $s.Save()
     Write-Step 'Starts at every login (Startup folder: "Whisper dictation")'
 }
@@ -127,7 +133,7 @@ if (-not $NoStart) {
         $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Seconds 2
     }
-    Start-Process -FilePath $VenvPythonw -ArgumentList "`"$App`"" -WorkingDirectory $Here
+    Start-Process -FilePath $VenvPythonw -ArgumentList "`"$App`"" -WorkingDirectory $Here -WindowStyle Hidden
     Start-Sleep -Seconds 4
     if (@(Get-DictateProcesses).Count -gt 0) {
         Write-Step 'Running: the tray icon is near the clock. Hold Right Ctrl, talk, let go.'

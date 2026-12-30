@@ -11,6 +11,7 @@ dictate_windows: the Windows parts of dictation.
 from __future__ import annotations
 
 import ctypes
+import itertools
 import logging
 import os
 import subprocess
@@ -245,12 +246,20 @@ class Hotkey:
 
 # ---------- on-screen pill ----------
 class Display:
-    def __init__(self):
+    _count = itertools.count()
+
+    def __init__(self, size: tuple[int, int] = SIZE):
+        self.size = size
+        self.lift = 0                # logical pixels higher than usual (or a function giving them):
+                                     # room for the Recorder's pill below this one
         self.tick = None
         self.hwnd = None
         self.timer_on = False
         self.visible = False
         self.pos = (0, 0)
+        # Each pill its own window class: a class keeps the window procedure of the first one registered
+        n = next(Display._count)
+        self.cls = "WhisperDictateOverlay" + (str(n) if n else "")
         self.ready = threading.Event()
         threading.Thread(target=self._thread, daemon=True, name="overlay").start()
         self.ready.wait(5)
@@ -269,9 +278,9 @@ class Display:
         wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
         wc.lpfnWndProc = self._proc
         wc.hInstance = hinst
-        wc.lpszClassName = "WhisperDictateOverlay"
+        wc.lpszClassName = self.cls
         user32.RegisterClassExW(ctypes.byref(wc))
-        self.hwnd = user32.CreateWindowExW(WS_EX, "WhisperDictateOverlay", "Whisper dictation", WS_POPUP,
+        self.hwnd = user32.CreateWindowExW(WS_EX, self.cls, "Whisper dictation", WS_POPUP,
                                            0, 0, 1, 1, None, None, hinst, None)
         self.ready.set()
         msg = wt.MSG()
@@ -303,9 +312,10 @@ class Display:
             dx, dy = wt.UINT(), wt.UINT()
             if shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
                 scale = dx.value / 96
-        w, h = int(SIZE[0] * scale), int(SIZE[1] * scale)
+        w, h = int(self.size[0] * scale), int(self.size[1] * scale)
+        lift = self.lift() if callable(self.lift) else self.lift
         work = mi.rcWork
-        self.pos = (work.left + (work.right - work.left - w) // 2, work.bottom - h - int(MARGIN * scale))
+        self.pos = (work.left + (work.right - work.left - w) // 2, work.bottom - h - int((MARGIN + lift) * scale))
         return scale
 
     def show(self, img, alpha: float):
@@ -367,8 +377,8 @@ class Platform:
     def hotkey(self, name: str, emit):
         return Hotkey(name, emit)
 
-    def display(self):
-        return Display()
+    def display(self, size: tuple[int, int] = SIZE):
+        return Display(size)
 
     def clipboard(self, text: str) -> bool:
         subprocess.run("clip", input=text.encode("utf-16"), check=True, creationflags=subprocess.CREATE_NO_WINDOW)

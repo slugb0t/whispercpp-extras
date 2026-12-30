@@ -22,8 +22,10 @@ Settings   : ~/.config/whisper/dictate.json (all optional), for example
 
 Set up     : python dictate.py setup         (asks for the server address and key, then checks it;
                                              see dictate_setup.py)
-Run        : python dictate.py               (tray icon; its menu has Quit)
+Run        : python dictate.py               (tray icon; its menu has Quit, and on Windows the Recorder:
+                                             Start recording, see dictate_recordings.py)
 Control    : python dictate.py toggle        (also start, stop, cancel; for desktop shortcuts)
+             python dictate.py record-start  (also record-stop: the Recorder, Windows)
 Checks     : python dictate.py check         (is the server reachable, with the right key?)
              python dictate.py --list-mics
              python dictate.py --test some.wav
@@ -52,8 +54,9 @@ import uuid
 import wave
 from pathlib import Path
 
+import dictate_recordings
 import dictate_setup
-from dictate_overlay import AMBER, BLUE, GREY, RED, Overlay
+from dictate_overlay import AMBER, BLUE, GREY, RECORDER_SIZE, RED, Overlay, RecorderPill
 from dictate_sounds import Sounds
 from dictate_typing import WindowTyper
 
@@ -89,6 +92,8 @@ LIVE_EVERY = 1.0         # seconds between live updates (longer when a pass take
 LIVE_TIMEOUT = 10
 PAUSE_CHUNKS = 12        # 0.6 s quieter than a tenth of the loudest chunk = a pause: show the last word too
 COMMANDS = ("start", "stop", "toggle", "cancel", "status")
+RECORD_COMMANDS = ("record-start", "record-stop")
+TIP_MAX = 127            # Windows cuts a tray tooltip at 127 characters (pystray refuses a longer one)
 KEY_LABELS = {"ctrl_r": "Right Ctrl", "ctrl_l": "Left Ctrl", "alt_r": "Right Alt", "alt_gr": "AltGr",
               "shift_r": "Right Shift", "cmd_r": "Right Cmd", "scroll_lock": "Scroll Lock", "pause": "Pause",
               "menu": "Menu", "insert": "Insert", "fn": "Fn"}
@@ -236,6 +241,19 @@ def live_text(text: str, levels: list[float], peak: float) -> str:
 
 
 # ---------- control: "dictate.py toggle" talks to the running app ----------
+def tray_title(why: str, preview: str | None = None) -> str:
+    """The tray icon's tooltip. `preview` (WHISPER_DICTATE_PREVIEW, set when running a branch to try it)
+    is shown in brackets, shortened so the whole tooltip fits Windows' limit."""
+    if not preview:
+        return f"Whisper dictation: {why}"
+    room = TIP_MAX - len(f"Whisper dictation []: {why}")
+    if room < 2:
+        return f"Whisper dictation: {why}"[:TIP_MAX]
+    if len(preview) > room:
+        preview = preview[:room - 1] + "…"
+    return f"Whisper dictation [{preview}]: {why}"
+
+
 def control_address(p) -> tuple[str, str]:
     if sys.platform == "win32":
         return rf"\\.\pipe\whisper-dictate-{getpass.getuser()}", "AF_PIPE"
@@ -266,9 +284,12 @@ def send_command(p, cmd: str) -> str:
 
 
 class ControlServer:
-    def __init__(self, p, emit, status):
+    """Commands from `dictate.py toggle` and the like. emit(cmd) gets COMMANDS; record(cmd) gets
+    RECORD_COMMANDS and returns the reply (None: this app has no Recorder)."""
+
+    def __init__(self, p, emit, status, record=None):
         from multiprocessing.connection import Listener
-        self.emit, self.status = emit, status
+        self.emit, self.status, self.record = emit, status, record
         address, family = control_address(p)
         if family == "AF_UNIX" and os.path.exists(address):
             try:
@@ -288,6 +309,8 @@ class ControlServer:
                     cmd = c.recv_bytes(64).decode("utf-8", "replace")   # plain text, never unpickled
                     if cmd == "status":
                         reply = self.status()
+                    elif cmd in RECORD_COMMANDS:
+                        reply = self.record(cmd) if self.record else "this app has no Recorder"
                     elif cmd in COMMANDS:
                         self.emit(cmd)
                         reply = "ok"
@@ -344,6 +367,11 @@ class Dictation:
         self.control_server = None
         self.told = set()                    # one-time log notes
         self.saved = saved_server_stamp()    # the address and key files as last read
+        self.tray = ("idle", "")             # the tray icon's state, kept for the Recorder's mark
+        self.preview = os.environ.get("WHISPER_DICTATE_PREVIEW", "").strip()
+        self.recordings = None               # the Recorder (Windows), set up in run()
+        self.recorder = None                 # its windows and tray actions
+        self.recordings_window = None        # the Recordings page in a web window (a preview for now)
         display = p.display() if cfg["overlay"] else None
         self.overlay = Overlay(display, p.font_files) if display else NoOverlay()
 
@@ -354,9 +382,12 @@ class Dictation:
 
     # tray state
     def state(self, name: str, why: str = ""):
+        self.tray = (name, why)
         if self.icon:
-            self.icon.icon = ICONS[name]
-            self.icon.title = f"Whisper dictation: {why or name}"
+            recording = self.recordings is not None and self.recordings.recording
+            self.icon.icon = ICONS[name + "+rec" if recording else name]
+            why = why or name
+            self.icon.title = tray_title(f"{why}, recording" if recording else why, self.preview)
 
     def reread_server(self):
         """A new address or key saved while the app runs (by "dictate.py setup", say) is used from
@@ -573,11 +604,78 @@ class Dictation:
             self.hotkey.stop()
         if self.control_server:
             self.control_server.close()
+        if self.recordings:
+            self.recordings.close()      # the audio is finished cleanly, the transcript says what was not sent
+        if self.recorder:
+            self.recorder.close()
+        if self.recordings_window:
+            self.recordings_window.close()
+        if getattr(self, 'recorder_api', None):
+            self.recorder_api.close()
         self.p.quit(icon)
+
+    # ---------- the Recorder (Windows) ----------
+    def setup_recorder(self):
+        """The Recorder's part of the app, where it can run (see dictate_recordings.py)."""
+        why = dictate_recordings.available()
+        if why:
+            if sys.platform == "win32":
+                log.info("no Recorder: %s", why)
+            return
+        from dictate_recorder_window import Controls
+        below = getattr(self.overlay, "display", None)
+        self.recordings = dictate_recordings.Recordings(
+            self.p.app_dir / "recordings", self.record_transcribe, lambda e: dictate_setup.diagnose(e, self.cfg),
+            self.busy, make_pill=(lambda: RecorderPill(self.p.display(RECORDER_SIZE), self.p.font_files))
+            if below is not None else None, below=below, on_change=self.recording_changed)
+        hotkey = KEY_LABELS.get(self.cfg["hotkey"], self.cfg["hotkey"]) if self.hotkey else ""
+        self.recorder = Controls(self.recordings, self.p.open_path, hotkey, icon=ICONS.get("idle"),
+                                 on_error=self.record_error)
+        self.setup_recordings_window()
+
+    def setup_recordings_window(self):
+        """The Recordings page in a pywebview window, which runs in a process of its own."""
+        import dictate_recorder_web
+        why = dictate_recorder_web.available()
+        if why:
+            log.info("no Recordings window: %s", why)
+            return
+        from dictate_identity import ICON
+        icon = ICON if ICON.is_file() else None
+        from dictate_recorder_api import RecorderAPI
+        self.recorder_api = RecorderAPI(self.p.app_dir / 'recordings', self.recordings, getattr(self.p, 'open_path', None))
+        self.recordings_window = dictate_recorder_web.WebWindow(
+            "recordings.html", self.p.app_dir / "webview", icon,
+            handler=self.recorder_api.dispatch, on_closed=self.recorder_api.window_closed)
+
+    def busy(self) -> bool:
+        """Dictation needs the server: the Recorder's pieces wait."""
+        return self.stream is not None or self.finals > 0
+
+    def record_transcribe(self, wav: bytes, topics: str) -> str:
+        self.reread_server()
+        prompt = ", ".join(x for x in (topics, self.cfg["prompt"]) if x)
+        return clean(transcribe(dict(self.cfg, prompt=prompt), wav))
+
+    def record_error(self, message: str):
+        self.overlay.message("Could not start recording: see the log", RED, 4.0)
+        self.sound("error")
+
+    def record_command(self, cmd: str) -> str:
+        if self.recordings is None:
+            return f"no Recorder: {dictate_recordings.available() or 'not set up yet'}"
+        if cmd == "record-start":
+            return "already recording" if self.recordings.recording else self.recorder.start_now()
+        return "ok" if self.recordings.stop() else "not recording"
+
+    def recording_changed(self):
+        self.state(*self.tray)
+        if self.icon:
+            self.icon.update_menu()
 
     def run(self):
         try:
-            self.control_server = ControlServer(self.p, self.events.put, self.status)
+            self.control_server = ControlServer(self.p, self.events.put, self.status, self.record_command)
         except RuntimeError:
             log.info("dictation is already running")
             return
@@ -600,6 +698,9 @@ class Dictation:
         except Exception:
             mic_name = "none found"
             log.error("no microphone found (python dictate.py --list-mics)")
+        if not ICONS:
+            ICONS.update(make_icons())
+        self.setup_recorder()
         if self.cfg["tray"]:
             no_tray = getattr(self.p, "no_tray_reason", None)
             if no_tray:
@@ -615,17 +716,20 @@ class Dictation:
 
 # ---------- tray icon ----------
 def make_icons():
+    """One icon per state; "<state>+rec" adds the Recorder's red mark while a recording runs."""
     from PIL import Image, ImageDraw
+    from dictate_identity import LOGO
     colors = {"idle": "#6b7280", "recording": "#dc2626", "working": "#d97706", "error": "#7c3aed"}
     icons = {}
+    brand = Image.open(LOGO).convert('RGBA').resize((64, 64), Image.Resampling.LANCZOS)
     for name, c in colors.items():
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.ellipse((4, 4, 60, 60), fill=c)
-        d.rounded_rectangle((24, 12, 40, 40), radius=8, fill="white")   # microphone
-        d.arc((17, 22, 47, 48), 0, 180, fill="white", width=4)
-        d.line((32, 48, 32, 54), fill="white", width=4)
+        img = brand.copy()
+        if name != 'idle':
+            ImageDraw.Draw(img).ellipse((39, 39, 63, 63), fill=c, outline='white', width=3)
         icons[name] = img
+        rec = img.copy()
+        ImageDraw.Draw(rec).ellipse((42, 0, 63, 21), fill="#ef4444", outline="white", width=3)
+        icons[name + "+rec"] = rec
     return icons
 
 
@@ -638,14 +742,33 @@ def make_tray(app: Dictation, how: str, mic_name: str):
     except Exception as e:        # no tray on this desktop: dictation still works
         log.info("no tray icon (%s)", e)
         return None
-    ICONS.update(make_icons())
-    menu = pystray.Menu(
+    if not ICONS:
+        ICONS.update(make_icons())
+    items = [
         pystray.MenuItem(how[0].upper() + how[1:] + " to dictate", None, enabled=False),
         pystray.MenuItem(f"Mic: {mic_name}", None, enabled=False),
+    ]
+    rec, controls = app.recordings, app.recorder
+    if rec is not None:          # the Recorder: Windows only for now
+        items += [
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(lambda item: "Stop recording" if rec.recording else "Start recording",
+                             lambda: controls.stop() if rec.recording else app.recordings_window.open('check')
+                             if app.recordings_window else controls.start()),
+            pystray.MenuItem("Show recording", lambda: app.recordings_window.open('live')
+                             if app.recordings_window else controls.show(), visible=lambda item: rec.session is not None),
+            pystray.MenuItem("Recordings", lambda: app.recordings_window.open('library')
+                             if app.recordings_window else controls.open_folder(), default=True),
+        ]
+        if app.recordings_window is not None:
+            items.append(pystray.MenuItem("Recorder settings", lambda: app.recordings_window.open('settings')))
+        items.append(pystray.Menu.SEPARATOR)
+    items += [
         pystray.MenuItem("Open log", lambda: app.p.open_path(app.p.app_dir / "dictate.log")),
         pystray.MenuItem("Quit", lambda icon: app.quit(icon)),
-    )
-    return pystray.Icon("whisper-dictate", ICONS["idle"], "Whisper dictation", menu)
+    ]
+    title = tray_title("idle", app.preview) if app.preview else "Whisper dictation"
+    return pystray.Icon("whisper-dictate", ICONS["idle"], title, pystray.Menu(*items))
 
 
 # ---------- checks ----------
@@ -692,7 +815,7 @@ def main():
                                                                        backupCount=1, encoding="utf-8")]
                         + ([logging.StreamHandler()] if sys.stderr else []))
 
-    if args and args[0] in COMMANDS:
+    if args and (args[0] in COMMANDS or args[0] in RECORD_COMMANDS):
         print(send_command(p, args[0]))
         return
     if "--list-mics" in args:
@@ -713,6 +836,10 @@ def main():
     if args:
         raise SystemExit(__doc__)
 
+    from dictate_identity import relaunch, set_app_id
+    if relaunch():
+        return
+    set_app_id()
     instance = p.single_instance()
     if instance is None:
         return
